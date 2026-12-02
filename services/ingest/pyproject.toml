@@ -1,0 +1,17 @@
+[project]
+name = "oncall-ingest"
+version = "0.1.0"
+description = "Alert ingestion service: receives Alertmanager webhooks and enqueues normalized alerts"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "oncall-common",
+    "uvicorn[standard]>=0.34",
+]
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig*
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Node (ui, later)
+node_modules/
+.next/
+
+# Terraform (later)
+.terraform/
+*.tfstate
+*.tfstate.*
