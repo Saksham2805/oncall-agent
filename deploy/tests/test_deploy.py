@@ -1,0 +1,69 @@
+import os
+import subprocess
+from pathlib import Path
+
+import yaml
+
+DEPLOY = Path(__file__).resolve().parents[1]
+RULES = DEPLOY / "components" / "alert-rules" / "rules.yaml"
+COMPONENTS = ["monitoring", "loki", "tempo", "chaos-mesh", "alert-rules", "otel-demo", "alert-echo"]
+
+
+def all_rules() -> list[dict]:
+    spec = yaml.safe_load(RULES.read_text())["spec"]
+    return [rule for group in spec["groups"] for rule in group["rules"]]
+
+
+def test_every_alert_has_severity_and_a_service_name_source() -> None:
+    for rule in all_rules():
+        labels = rule.get("labels", {})
+        assert labels.get("severity") in {"critical", "warning"}, rule["alert"]
+        # service_name is either a static label or produced by label_replace in the expression
+        assert "service_name" in labels or "service_name" in rule["expr"], rule["alert"]
+        assert {"summary", "description"} <= set(rule["annotations"]), rule["alert"]
+
+
+def test_alert_names_are_unique() -> None:
+    names = [r["alert"] for r in all_rules()]
+    assert len(names) == len(set(names))
+
+
+def test_every_component_has_install_and_uninstall_scripts() -> None:
+    for name in COMPONENTS:
+        for script in ("install.sh", "uninstall.sh"):
+            path = DEPLOY / "components" / name / script
+            assert path.is_file(), path
+            assert os.access(path, os.X_OK), f"{path} is not executable"
+
+
+def test_deploy_lists_exactly_the_component_directories() -> None:
+    out = subprocess.run(  # noqa: S603
+        [str(DEPLOY / "deploy.sh"), "list"], capture_output=True, text=True, check=True
+    ).stdout.split()
+    on_disk = sorted(p.name for p in (DEPLOY / "components").iterdir() if p.is_dir())
+    assert sorted(out) == on_disk
+
+
+def run_deploy(*args: str, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    clean = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", **env}
+    return subprocess.run(  # noqa: S603
+        [str(DEPLOY / "deploy.sh"), *args], capture_output=True, text=True, env=clean, check=False
+    )
+
+
+def test_deploy_refuses_unconfirmed_non_local_target(tmp_path: Path) -> None:
+    kubeconfig = tmp_path / "kc"
+    kubeconfig.write_text("x")
+    result = run_deploy(
+        "up", "alert-echo",
+        env={"ONCALL_KUBECONFIG": str(kubeconfig), "ONCALL_KUBE_CONTEXT": "gke_prod"},
+    )  # fmt: skip
+    assert result.returncode != 0
+    assert "ONCALL_CONFIRM_CONTEXT" in result.stderr
+
+
+def test_deploy_rejects_unknown_component() -> None:
+    result = run_deploy("up", "nope", env={})
+    # Either the component check or the missing-cluster check fires, never an install.
+    assert result.returncode != 0
+    assert "unknown component" in result.stderr or "cluster-up" in result.stderr

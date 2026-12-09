@@ -1,0 +1,63 @@
+# OpenTelemetry Demo (target system). Its bundled backends are disabled; the demo
+# collector exports to the shared observability stack instead.
+jaeger: {enabled: false}
+prometheus: {enabled: false}
+grafana: {enabled: false}
+opensearch: {enabled: false}
+otel-ebpf-profiler: {enabled: false}
+
+opentelemetry-collector:
+  config:
+    processors:
+      # The upstream default (limit_percentage/spike_limit_percentage) auto-detects total
+      # memory from the cgroup path, which breaks for a hostPath-mounted DaemonSet on a
+      # cgroup v1 host under kind: the pod's cgroup path isn't a descendant of the mount
+      # point the collector expects, so detection fails and the collector never starts.
+      # A fixed limit (80% of the 400Mi container limit set above) sidesteps detection.
+      memory_limiter:
+        check_interval: 5s
+        limit_mib: 320
+        spike_limit_mib: 80
+        limit_percentage: 0    # explicitly unset the chart's default percentage-based limit
+        spike_limit_percentage: 0
+    exporters:
+      otlp_grpc/tempo:
+        endpoint: tempo.observability.svc:4317
+        tls: {insecure: true}
+        sending_queue: {batch: {}}
+      otlp_http/prometheus:
+        endpoint: http://monitoring-kube-prometheus-prometheus.observability.svc:9090/api/v1/otlp
+        tls: {insecure: true}
+        sending_queue: {batch: {}}
+      nop: {}
+      otlp_http/loki:
+        endpoint: http://loki.observability.svc:3100/otlp
+        tls: {insecure: true}
+        sending_queue: {batch: {}}
+    service:
+      extensions: [health_check]
+      pipelines:
+        traces:
+          processors: [memory_limiter, resource_detection, resource, transform/sanitize_spans, gen_ai_normalizer, transform/redact_sensitive_data, redaction]
+          exporters: [otlp_grpc/tempo, span_metrics]
+        metrics:
+          receivers: [otlp, kafkametrics, span_metrics, prometheus/ad]
+          processors: [memory_limiter, resource_detection, resource]
+          exporters: [otlp_http/prometheus]
+        logs:
+          processors: [memory_limiter, resource_detection, resource, transform/sanitize_logs]
+          exporters: [otlp_http/loki]
+        profiles:
+          receivers: [otlp]
+          processors: [memory_limiter, resource_detection, resource, filter/sanitize_profiles]
+          exporters: [nop]   # no profile backend in this deployment
+
+# Not needed for incident-response scenarios (LLM chatbot add-ons, docs, collector control plane).
+# astronomy-db (Postgres) stays enabled: product-catalog has a hard init-container wait on
+# it regardless of this flag, so disabling it only leaves product-catalog stuck in Init.
+components:
+  agent: {enabled: false}
+  chatbot: {enabled: false}
+  mcp: {enabled: false}
+  opamp-server: {enabled: false}
+  telemetry-docs: {enabled: false}

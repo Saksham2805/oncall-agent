@@ -1,0 +1,114 @@
+# Alert rules for the target system (OpenTelemetry Demo). Every alert carries:
+#   service_name  - the affected service (grouping key, used by the correlator)
+#   severity      - critical | warning
+# Span-metric names come from the demo collector's spanmetrics connector, pushed via OTLP.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: oncall-target-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: oncall-agent
+spec:
+  groups:
+    - name: service-golden-signals
+      interval: 15s
+      rules:
+        - alert: ServiceErrorRateHigh
+          expr: |
+            (
+              sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER", status_code="STATUS_CODE_ERROR"}[2m]))
+              /
+              sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[2m]))
+            ) > 0.05
+            and
+            sum by (service_name) (rate(traces_span_metrics_calls_total{span_kind="SPAN_KIND_SERVER"}[2m])) > 0.05
+          for: 1m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.service_name }} error rate above 5%"
+            description: "Server-span error ratio is {{ $value | humanizePercentage }} over the last 2 minutes."
+
+        - alert: ServiceLatencyP95High
+          expr: |
+            histogram_quantile(0.95,
+              sum by (service_name, le) (rate(traces_span_metrics_duration_milliseconds_bucket{span_kind="SPAN_KIND_SERVER"}[2m]))
+            ) > 1000
+          for: 2m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.service_name }} p95 latency above 1s"
+            description: "p95 server-span latency is {{ $value | humanize }} ms."
+
+        - alert: FrontendTrafficSpike
+          expr: |
+            sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[1m]))
+              > 3 * sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[30m] offset 5m))
+            and
+            sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[1m])) > 2
+          for: 1m
+          labels: {severity: warning, service_name: frontend-proxy}
+          annotations:
+            summary: "frontend-proxy request rate is more than 3x its 30 minute baseline"
+            description: "Current rate is {{ $value | humanize }} requests/s."
+
+    - name: kubernetes-workloads
+      interval: 15s
+      rules:
+        - alert: PodCrashLooping
+          expr: |
+            label_replace(
+              increase(kube_pod_container_status_restarts_total{namespace="otel-demo"}[5m]) >= 2,
+              "service_name", "$1", "container", "(.*)")
+          for: 0m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.container }} restarted {{ $value | humanize }} times in 5 minutes"
+            description: "Pod {{ $labels.pod }} is restarting repeatedly."
+
+        - alert: ContainerOOMKilled
+          expr: |
+            label_replace(
+              (kube_pod_container_status_last_terminated_reason{namespace="otel-demo", reason="OOMKilled"} == 1)
+              * on (namespace, pod, container) group_left ()
+              (increase(kube_pod_container_status_restarts_total{namespace="otel-demo"}[10m]) > 0),
+              "service_name", "$1", "container", "(.*)")
+          for: 0m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.container }} was OOMKilled"
+            description: "Pod {{ $labels.pod }} was terminated for exceeding its memory limit."
+
+        - alert: DeploymentUnavailable
+          expr: |
+            label_replace(
+              kube_deployment_status_replicas_available{namespace="otel-demo"}
+                < kube_deployment_spec_replicas{namespace="otel-demo"},
+              "service_name", "$1", "deployment", "(.*)")
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            summary: "{{ $labels.deployment }} has fewer available replicas than desired"
+            description: "{{ $value }} replicas available."
+
+        - alert: ContainerCpuHigh
+          expr: |
+            label_replace(
+              sum by (container) (rate(container_cpu_usage_seconds_total{namespace="otel-demo", container!=""}[2m])) > 0.8,
+              "service_name", "$1", "container", "(.*)")
+          for: 2m
+          labels: {severity: warning}
+          annotations:
+            summary: "{{ $labels.container }} is using {{ $value | humanize }} CPU cores"
+            description: "Sustained CPU usage above 0.8 cores for 2 minutes."
+
+    - name: messaging
+      interval: 15s
+      rules:
+        - alert: KafkaConsumerLagHigh
+          expr: sum by (group, topic) (kafka_consumer_group_lag) > 100
+          for: 2m
+          labels: {severity: warning, service_name: kafka}
+          annotations:
+            summary: "Kafka consumer group {{ $labels.group }} is lagging on {{ $labels.topic }}"
+            description: "Lag is {{ $value | humanize }} messages."

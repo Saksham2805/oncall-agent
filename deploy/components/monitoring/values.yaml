@@ -1,0 +1,76 @@
+# kube-prometheus-stack: Prometheus, Alertmanager, Grafana, kube-state-metrics.
+fullnameOverride: ""
+defaultRules:
+  create: true
+  rules:
+    etcd: false
+    kubeSchedulerAlerting: false
+    kubeControllerManager: false
+    kubeProxy: false
+
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    retentionSize: 8GB
+    enableOTLPReceiver: true        # demo collector pushes metrics via OTLP
+    enableRemoteWriteReceiver: true # Tempo writes span metrics / service graph
+    # Pick up PrometheusRule / ServiceMonitor objects from any namespace
+    ruleSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    resources:
+      requests: {cpu: 200m, memory: 1Gi}
+      limits: {memory: 2Gi}
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources: {requests: {storage: 12Gi}}
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: {cpu: 20m, memory: 64Mi}
+  config:
+    global:
+      resolve_timeout: 2m
+    route:
+      receiver: oncall-agent
+      group_by: [alertname, service_name]
+      group_wait: 10s
+      group_interval: 30s
+      repeat_interval: 1h
+      routes:
+        - receiver: "null"
+          matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
+    receivers:
+      - name: "null"
+      - name: oncall-agent
+        webhook_configs:
+          - url: http://alert-echo.oncall-system.svc:8080/alertmanager
+            send_resolved: true
+
+grafana:
+  adminPassword: admin
+  defaultDashboardsTimezone: utc
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.observability.svc:3100
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      access: proxy
+      url: http://tempo.observability.svc:3200
+
+kube-state-metrics:
+  resources:
+    requests: {cpu: 10m, memory: 32Mi}
+
+prometheusOperator:
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}

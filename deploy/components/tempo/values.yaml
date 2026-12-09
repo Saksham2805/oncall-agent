@@ -1,0 +1,21 @@
+# Tempo single binary: receives OTLP traces, generates span metrics + service graph.
+tempo:
+  retention: 24h
+  reportingEnabled: false
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+  metricsGenerator:
+    enabled: true
+    remoteWriteUrl: http://monitoring-kube-prometheus-prometheus.observability.svc:9090/api/v1/write
+    processor:
+      service_graphs: {}
+      span_metrics: {}
+  receivers:
+    otlp:
+      protocols:
+        grpc: {endpoint: "0.0.0.0:4317"}
+        http: {endpoint: "0.0.0.0:4318"}
+persistence:
+  enabled: true
+  size: 5Gi

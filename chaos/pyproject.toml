@@ -1,0 +1,16 @@
+[project]
+name = "oncall-chaos"
+version = "0.1.0"
+description = "Fault catalog and injector for the target system; every fault has a known root cause"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.10",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+chaos = "oncall_chaos.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

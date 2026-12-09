@@ -5,6 +5,7 @@ description = "AI on-call engineer: alert-driven multi-agent incident investigat
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "oncall-chaos",
     "oncall-common",
     "oncall-ingest",
 ]
@@ -13,11 +14,12 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
+oncall-chaos = { workspace = true }
 oncall-common = { workspace = true }
 oncall-ingest = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/*", "services/*"]
+members = ["packages/*", "services/*", "chaos"]
 
 [dependency-groups]
 dev = [
@@ -26,13 +28,15 @@ dev = [
     "pyright>=1.1.400",
     "pytest>=8.3",
     "ruff>=0.12",
+    "shellcheck-py>=0.11.0.1",
+    "types-pyyaml>=6.0",
 ]
 
 # ---------------------------------------------------------------- ruff
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["packages/*/src", "services/*/src"]
+src = ["packages/*/src", "services/*/src", "chaos/src"]
 
 [tool.ruff.lint]
 select = [
@@ -53,7 +57,7 @@ select = [
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
-include = ["packages", "services"]
+include = ["packages", "services", "chaos", "deploy"]
 exclude = ["**/.venv", "**/__pycache__"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
@@ -62,5 +66,5 @@ venv = ".venv"
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
-testpaths = ["packages", "services"]
+testpaths = ["packages", "services", "chaos", "deploy"]
 addopts = ["--import-mode=importlib", "-ra"]

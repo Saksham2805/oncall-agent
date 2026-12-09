@@ -1,0 +1,13 @@
+# Single-node local cluster. No host port mappings: reach services with
+# deploy/scripts/port-forward.sh (host ports 80/5432 are often taken).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: oncall
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: KubeletConfiguration
+        evictionHard:
+          nodefs.available: "5%"
+          imagefs.available: "5%"

@@ -1,0 +1,8 @@
+# kind: no control-plane metrics endpoints reachable, host mounts for node-exporter are flaky.
+kubeEtcd: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeProxy: {enabled: false}
+nodeExporter: {enabled: false}
+grafana:
+  adminPassword: admin

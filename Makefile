@@ -3,7 +3,8 @@ SHELL := /bin/bash
 
 UV ?= uv
 
-.PHONY: help setup lock fmt lint typecheck test check precommit run-ingest clean
+.PHONY: help setup lock fmt lint typecheck test check precommit run-ingest clean \
+	cluster-up cluster-down deploy undeploy deploy-status prepull port-forward chaos-list
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make <target>\n\nTargets:\n"} \
@@ -20,9 +21,10 @@ fmt: ## Auto-format and fix lint issues
 	$(UV) run ruff format .
 	$(UV) run ruff check --fix .
 
-lint: ## Lint and check formatting
+lint: ## Lint Python and shell scripts, check formatting
 	$(UV) run ruff check .
 	$(UV) run ruff format --check .
+	$(UV) run shellcheck deploy/deploy.sh deploy/scripts/*.sh deploy/components/*/*.sh
 
 typecheck: ## Static type check
 	$(UV) run pyright
@@ -40,3 +42,28 @@ run-ingest: ## Run the ingest service locally on :8081
 
 clean: ## Remove caches
 	find . -type d \( -name __pycache__ -o -name .pytest_cache -o -name .ruff_cache \) -prune -exec rm -rf {} +
+
+# ---------------------------------------------------------------- deployment
+cluster-up: ## Create the local kind cluster (own kubeconfig)
+	deploy/deploy.sh cluster-up
+
+cluster-down: ## Delete the local kind cluster
+	deploy/deploy.sh cluster-down
+
+deploy: ## Deploy all components to the target cluster (COMPONENTS="loki tempo" for a subset)
+	deploy/deploy.sh up $(COMPONENTS)
+
+undeploy: ## Remove components (reverse order)
+	deploy/deploy.sh down $(COMPONENTS)
+
+deploy-status: ## Helm releases and pod counts per namespace
+	deploy/deploy.sh status
+
+prepull: ## Pre-pull all images one at a time and load them into kind (slow links)
+	deploy/scripts/prepull-images.sh --load
+
+port-forward: ## Grafana :3000, Prometheus :9090, Alertmanager :9093, demo :8080
+	deploy/scripts/port-forward.sh
+
+chaos-list: ## List catalogued faults
+	$(UV) run chaos list

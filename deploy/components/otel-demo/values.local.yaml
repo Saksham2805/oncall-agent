@@ -1,0 +1,12 @@
+# Keep the synthetic load modest on a shared 32 GB host, but high enough that error-rate
+# alerts get a reliable signal: at 5 users, checkout saw ~0.04 req/s, so a single stray
+# error briefly spiked the error ratio past the 5% alert threshold and back down again.
+components:
+  load-generator:
+    envOverrides:
+      - name: LOCUST_USERS
+        value: "20"
+      - name: LOCUST_SPAWN_RATE
+        value: "2"
+      - name: LOCUST_BROWSER_TRAFFIC_ENABLED   # headless browser users are RAM-heavy
+        value: "false"

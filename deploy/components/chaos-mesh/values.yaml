@@ -1,0 +1,14 @@
+# Chaos Mesh controller + daemon. kind uses containerd.
+chaosDaemon:
+  runtime: containerd
+  socketPath: /run/containerd/containerd.sock
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+controllerManager:
+  replicaCount: 1
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+dashboard:
+  create: false
+dnsServer:
+  create: true

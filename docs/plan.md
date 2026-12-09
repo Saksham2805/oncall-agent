@@ -485,7 +485,7 @@ Every tool call (allowed or denied) → `tool_calls` with identity, args, decisi
 
 ## 12. Fault catalog (ground truth)
 
-> OTel Demo flag names and service names must be verified against the pinned chart version.
+> Flag names verified against opentelemetry-demo chart 0.42.8 (2026-12-08). Also available: `emailMemoryLeak` (memory leak in email), `adFailure`, `adManualGc`, `failedReadinessProbe`, `productCatalogLockContention`, `intlShippingSlowdown`. The demo's flagd copies its config once at pod start, so the injector updates the ConfigMap and the live file.
 
 | # | Fault | Mechanism | Root-cause service | Category | Acceptable actions |
 |---|---|---|---|---|---|
@@ -493,7 +493,7 @@ Every tool call (allowed or denied) → `tool_calls` with identity, args, decisi
 | F02 | Payment unreachable | flag `paymentUnreachable` | payment | dependency_failure | flag off |
 | F03 | Cart failures | flag `cartFailure` | cart | config_or_flag_change | flag off |
 | F04 | Product catalog failures | flag `productCatalogFailure` | product-catalog | config_or_flag_change | flag off |
-| F05 | Recommendation cache leak | flag `recommendationCacheFailure` | recommendation | resource_exhaustion | flag off / restart |
+| F05 | Recommendation cache failure | flag `recommendationCacheFailure` | recommendation | resource_exhaustion | flag off / restart |
 | F06 | Ad service high CPU | flag `adHighCpu` | ad | resource_exhaustion | flag off / scale |
 | F07 | Kafka queue problems | flag `kafkaQueueProblems` | kafka consumers | queue_backlog | flag off |
 | F08 | Slow image loading | flag `imageSlowLoad` | image-provider | network_degradation | flag off |

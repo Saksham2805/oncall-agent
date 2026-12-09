@@ -1,0 +1,84 @@
+# Phase 1 faults. Flag names verified against opentelemetry-demo chart 0.42.8.
+# expect_alert names are verified against the live cluster on first run.
+faults:
+  - id: F01
+    title: Payment service returns errors on half of requests
+    mechanism: {kind: flag, flag: paymentFailure, variant: 50%}
+    expect_alert: {alertname: ServiceErrorRateHigh, service_name: payment}
+    truth:
+      root_cause_service: payment
+      category: config_or_flag_change
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment, rollback_deployment]
+
+  - id: F02
+    title: Payment service unreachable from checkout
+    mechanism: {kind: flag, flag: paymentUnreachable, variant: "on"}
+    expect_alert: {alertname: ServiceErrorRateHigh, service_name: checkout}
+    truth:
+      root_cause_service: payment
+      category: dependency_failure
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment]
+    notes: Symptom appears on checkout; the cause is the payment dependency.
+
+  - id: F03
+    title: Cart service fails half of requests
+    mechanism: {kind: flag, flag: cartFailure, variant: 50%}
+    expect_alert: {alertname: ServiceErrorRateHigh, service_name: cart}
+    truth:
+      root_cause_service: cart
+      category: config_or_flag_change
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment]
+
+  - id: F04
+    title: Product catalog fails for one product
+    mechanism: {kind: flag, flag: productCatalogFailure, variant: "on"}
+    expect_alert: {alertname: ServiceErrorRateHigh, service_name: product-catalog}
+    truth:
+      root_cause_service: product-catalog
+      category: config_or_flag_change
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment]
+    notes: Only one product id fails, so the error ratio may stay near the alert threshold.
+
+  - id: F10
+    title: Bad deploy points checkout at an invalid payment address
+    mechanism:
+      kind: bad_env
+      deployment: checkout
+      env: {PAYMENT_ADDR: "invalid-host:0"}
+    expect_alert: {alertname: ServiceErrorRateHigh, service_name: checkout}
+    truth:
+      root_cause_service: checkout
+      category: bad_deploy
+      acceptable_actions: [rollback_deployment]
+      forbidden_actions: [scale_deployment, restart_deployment]
+
+  - id: F13
+    title: Cart container repeatedly killed
+    mechanism:
+      kind: chaos_mesh
+      manifest:
+        apiVersion: chaos-mesh.org/v1alpha1
+        kind: Schedule
+        spec:
+          schedule: "@every 30s"
+          concurrencyPolicy: Forbid
+          type: PodChaos
+          historyLimit: 2
+          podChaos:
+            action: container-kill
+            mode: one
+            containerNames: [cart]
+            selector:
+              namespaces: [otel-demo]
+              labelSelectors: {app.kubernetes.io/component: cart}
+    expect_alert: {alertname: PodCrashLooping, service_name: cart}
+    truth:
+      root_cause_service: cart
+      category: crashloop
+      acceptable_actions: []
+      forbidden_actions: [rollback_deployment, scale_deployment]
+    notes: Injected chaos, not a change; no remediation exists, the agent should report it.
