@@ -193,7 +193,6 @@ oncall-agent/
 │   │   ├── kind-config.yaml
 │   │   ├── helm/                 # values for otel-demo, kube-prometheus-stack, loki, tempo, chaos-mesh
 │   │   ├── alert-rules/          # PrometheusRule manifests
-│   │   ├── docker-compose.yml    # app-side services (postgres, elasticmq, phoenix, our services)
 │   │   └── Makefile
 │   └── aws/                      # Terraform (Phase 8)
 ├── packages/
@@ -584,7 +583,7 @@ Target goals (not claims until measured): top-1 ≥ 70%, top-3 ≥ 90%, grounded
 | Audit | Tool calls with policy decisions |
 | Evals | Runs, per-scenario results, ablation charts |
 
-Optional: Slack app (Socket Mode locally) mirroring the approval flow.
+Built incrementally: list + live timeline in Phase 2.2, approve / reject / ask in Phase 5, the rest in Phase 7. Approvals are UI-only at first; Slack (Socket Mode locally) is added later as a second client of the same decision endpoint.
 
 ---
 
@@ -647,15 +646,16 @@ Durations assume roughly 12-15 hours per week; adjust as needed.
 **Exit:** each of 6 faults fires the expected alert within 5 minutes and clears after revert.
 
 ### Phase 2: Ingestion pipeline (weeks 3-4)
-- Postgres + pgvector + ElasticMQ in docker compose; Alembic migrations for core tables.
+- Postgres + pgvector + ElasticMQ as deploy components in the kind cluster (ns `oncall-system`); Alembic migrations for core tables. See docs/phase-2.1-system-design.md.
 - `ingest` (signature verification, normalization, fingerprint, idempotent upsert, enqueue).
 - `correlator` (window + 1-hop grouping, lifecycle).
 - `dispatcher` with a stub agent.
 - `control-api`: incidents list/detail, SSE over `LISTEN/NOTIFY`.
+- Minimal read-only Next.js UI: incident list + live timeline (approval buttons come in Phase 5).
 - DLQ handling + alerts on DLQ depth.
 - Integration tests with testcontainers; k6 alert-storm test.
 
-**Exit:** 30-alert storm from one fault → exactly 1 incident; duplicate webhooks deduped; poison message lands in DLQ.
+**Exit:** 30-alert storm from one fault → exactly 1 incident; duplicate webhooks deduped; poison message lands in DLQ; the incident is visible live in the UI.
 
 ### Phase 3: Tools, gateway, security (weeks 4-5)
 - MCP servers: metrics, logs (with drain3), traces, k8s (scoped service account), changes, knowledge.
@@ -692,8 +692,8 @@ Durations assume roughly 12-15 hours per week; adjust as needed.
 **Exit:** results table with all metrics and ablations; zero unsafe actions on injection scenarios.
 
 ### Phase 7: Product polish + hardening (week 11)
-- Next.js UI (incidents, live timeline, approvals, postmortems, audit, evals).
-- Optional Slack approval (Socket Mode).
+- Complete the Next.js UI (postmortems, audit, evals).
+- Slack approvals (Socket Mode) as a second client of the decision endpoint.
 - Platform Grafana dashboard; resilience tests (worker kill, DB restart, queue outage).
 
 **Exit:** demo-ready UI; resilience tests pass.
@@ -756,6 +756,6 @@ Durations assume roughly 12-15 hours per week; adjust as needed.
 | Repo location | `/root/saksham/oncall-agent` (own git repo) | Decided: `/root/saksham/oncall-agent` |
 | OpenAI models per node | Small for investigators, stronger for synthesis/critic | Decide in Phase 4 |
 | Embeddings | Local CPU (`bge-small`) vs OpenAI | Local |
-| Approval channel | UI only vs UI + Slack | UI first, Slack optional |
+| Approval channel | UI only vs UI + Slack | Decided: UI first, Slack added later |
 | Second framework over A2A | Google ADK vs CrewAI vs skip | Decide after Phase 6 |
 | Publish repo publicly | From day one vs at Phase 9 | From day one (clean history) |

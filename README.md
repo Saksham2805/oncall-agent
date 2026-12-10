@@ -4,7 +4,12 @@ An AI on-call engineer. It receives alerts from a Kubernetes system, groups them
 
 Accuracy is measured with a fault-injection benchmark: every injected fault has a known root cause.
 
-> Status: Phase 0 (project setup). See [docs/plan.md](docs/plan.md) for the full implementation plan and [docs/adr/](docs/adr/) for decisions.
+> Status: the testbed (a demo microservice app on Kubernetes, its monitoring, and a fault injector) is built and verified. The agent itself is designed but not built yet.
+>
+> - [docs/phase-2.1-system-design.md](docs/phase-2.1-system-design.md): diagrams of the whole system, the end-to-end flow, every component, and what is built so far
+> - [docs/plan.md](docs/plan.md): full implementation plan
+> - [deploy/README.md](deploy/README.md): deploying to a local kind cluster or any other cluster
+> - [docs/adr/](docs/adr/): decision records
 
 ## Stack
 LangGraph · OpenAI · MCP · Cedar · Postgres + pgvector · SQS-compatible queues · OpenTelemetry · OpenTelemetry Demo on kind · Chaos Mesh · FastAPI · Next.js. AWS target: Bedrock + AgentCore.
@@ -22,7 +27,8 @@ make help      # all targets
 ## Repository layout
 ```
 packages/common/   shared settings, logging, telemetry
-services/          ingest, correlator, dispatcher, agent, gateway, tools, control_api
-deploy/            local (kind, helm, compose) and aws (terraform)
-docs/              plan and architecture decision records
+services/          ingest (stub today); later correlator, dispatcher, agent, gateway, tools, control_api
+chaos/             fault catalog with ground truth, and the chaos CLI
+deploy/            deploy.sh, one folder per component, local kind config; later aws (terraform)
+docs/              system design, plan, decision records
 ```
