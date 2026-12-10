@@ -8,36 +8,62 @@ running them twice changes nothing.
 
 | Component | What it deploys | Namespace | Mechanism |
 |---|---|---|---|
-| `monitoring` | Prometheus, Alertmanager, Grafana, kube-state-metrics | `observability` | Helm (kube-prometheus-stack) |
+| `monitoring` | Prometheus, Alertmanager (routes service alerts to `ingest`), Grafana, kube-state-metrics | `observability` | Helm (kube-prometheus-stack) |
 | `loki` | Log store (single binary) | `observability` | Helm |
 | `tempo` | Trace store + span metrics + service graph | `observability` | Helm |
 | `chaos-mesh` | Fault injection controller | `chaos-mesh` | Helm |
 | `alert-rules` | Alert rules for the target system | `observability` | `kubectl apply` |
 | `otel-demo` | Target microservice app (bundled backends disabled) | `otel-demo` | Helm |
-| `alert-echo` | Temporary Alertmanager webhook receiver | `oncall-system` | `kubectl apply` |
+| `postgres` | Postgres 16 + pgvector, generated password in secret `oncall-db` | `oncall-system` | manifest |
+| `elasticmq` | SQS-compatible queues and dead-letter queues ([elasticmq.conf](components/elasticmq/elasticmq.conf)) | `oncall-system` | manifest |
+| `db-migrate` | Job: migrations + service catalog seed | `oncall-system` | manifest |
+| `agent` | Agent on the AgentCore Runtime contract (stub until Phase 4) | `oncall-system` | manifest |
+| `ingest` | Alertmanager webhook receiver (bearer token in secret `oncall-ingest-token`) | `oncall-system` | manifest |
+| `correlator` | Alerts to incidents | `oncall-system` | manifest |
+| `dispatcher` | Agent tasks to agent invocations | `oncall-system` | manifest |
+| `control-api` | Incidents API, live updates (SSE), operator UI at `/` | `oncall-system` | manifest |
 
 Install order is the table order. Versions of everything live in
-[versions.env](versions.env) and nowhere else. Each component has `values.yaml`
-(all environments) and an optional `values.<profile>.yaml` layered on top.
+[versions.env](versions.env) and nowhere else. Helm components have `values.yaml`
+(all environments) and an optional `values.<profile>.yaml` layered on top. Product
+components are plain manifests with two substituted variables, `${ONCALL_IMAGE}` and
+`${APP_NAMESPACE}`.
+
+### The product image
+
+All product services run from one image (services + UI), built by
+`deploy/scripts/build-images.sh` (`make images`). The tag is derived from the image
+content, recorded in `deploy/local/app-image.env`, and loaded into the kind cluster. For
+another cluster, build with `ONCALL_IMAGE_REPO=<registry>/oncall-agent`, push the image,
+and deploy with `ONCALL_IMAGE=<registry>/oncall-agent:<tag>`.
+
+### Secrets
+
+Created on first install and never overwritten, so reinstalling keeps them stable:
+`oncall-db` (database password and URL) and `oncall-ingest-token` (mirrored into
+`observability`, where Alertmanager mounts it). `postgres/uninstall.sh` keeps the data
+volume and password; its header shows how to delete them.
 
 ## Prerequisites
 
-`kubectl`, `helm`, and for the local cluster `docker` and `kind`. GNU coreutils
-(`tac`) is needed for `down`. Python tooling (`uv`) is only needed for the injector and tests.
+`kubectl`, `helm`, `envsubst` (gettext), and for the local cluster `docker` (with the
+`buildx` plugin, for the image build) and `kind`.
+GNU coreutils (`tac`) is needed for `down`. Python tooling (`uv`) is only needed for the injector and tests.
 
 ## Local (kind)
 
 ```bash
 deploy/deploy.sh cluster-up          # own kubeconfig: deploy/local/kubeconfig.yaml
+deploy/scripts/build-images.sh       # product image, loaded into kind
 deploy/deploy.sh up                  # everything, in order
 deploy/deploy.sh status
-deploy/scripts/port-forward.sh       # Grafana :3000 (admin/admin), Prometheus :9090, ...
+deploy/scripts/port-forward.sh       # UI :8090, Grafana :3000 (admin/admin), Prometheus :9090, ...
 deploy/deploy.sh down                # reverse order
 deploy/deploy.sh cluster-down
 ```
 
-`~/.kube/config` is never read or modified. The node image is pinned to Kubernetes 1.34
-because newer kind images need cgroup v2.
+`~/.kube/config` is never read or modified. The node image is pinned to one whose bundled
+runc works on older (5.4) host kernels; see the comment in [versions.env](versions.env).
 
 Subsets: `deploy/deploy.sh up loki tempo`, or run a single component directly,
 e.g. `deploy/components/loki/install.sh`.

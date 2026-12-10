@@ -31,24 +31,33 @@ alertmanager:
   alertmanagerSpec:
     resources:
       requests: {cpu: 20m, memory: 64Mi}
+    # Mounted at /etc/alertmanager/secrets/oncall-ingest-token/ (created by install.sh).
+    secrets: [oncall-ingest-token]
   config:
     global:
       resolve_timeout: 2m
     route:
-      receiver: oncall-agent
+      # Only alerts that name a service go to the product; the stack's own housekeeping
+      # alerts (Watchdog, Kube*, Alertmanager*) stay in Alertmanager.
+      receiver: "null"
       group_by: [alertname, service_name]
       group_wait: 10s
       group_interval: 30s
       repeat_interval: 1h
       routes:
-        - receiver: "null"
-          matchers: ['alertname =~ "Watchdog|InfoInhibitor"']
+        - receiver: oncall-agent
+          matchers: ['service_name != ""']
     receivers:
       - name: "null"
       - name: oncall-agent
         webhook_configs:
-          - url: http://alert-echo.oncall-system.svc:8080/alertmanager
+          - url: http://ingest.oncall-system.svc:8080/alertmanager
             send_resolved: true
+            max_alerts: 50
+            http_config:
+              authorization:
+                type: Bearer
+                credentials_file: /etc/alertmanager/secrets/oncall-ingest-token/token
 
 grafana:
   adminPassword: admin

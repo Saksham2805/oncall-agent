@@ -1,0 +1,16 @@
+[project]
+name = "oncall-agent-service"
+version = "0.1.0"
+description = "Investigation agent (stub until Phase 4) on the AgentCore Runtime HTTP contract"
+requires-python = ">=3.12"
+dependencies = ["fastapi>=0.115", "oncall-common", "uvicorn[standard]>=0.34"]
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "oncall_agent"

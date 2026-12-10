@@ -5,8 +5,12 @@ description = "AI on-call engineer: alert-driven multi-agent incident investigat
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "oncall-agent-service",
     "oncall-chaos",
     "oncall-common",
+    "oncall-control-api",
+    "oncall-correlator",
+    "oncall-dispatcher",
     "oncall-ingest",
 ]
 
@@ -14,8 +18,12 @@ dependencies = [
 package = false
 
 [tool.uv.sources]
+oncall-agent-service = { workspace = true }
 oncall-chaos = { workspace = true }
 oncall-common = { workspace = true }
+oncall-control-api = { workspace = true }
+oncall-correlator = { workspace = true }
+oncall-dispatcher = { workspace = true }
 oncall-ingest = { workspace = true }
 
 [tool.uv.workspace]
@@ -23,12 +31,14 @@ members = ["packages/*", "services/*", "chaos"]
 
 [dependency-groups]
 dev = [
+    "boto3-stubs[sqs]>=1.38",
     "httpx2>=2.17.0",
     "pre-commit>=4.0,<4.6",  # 4.6+ needs git >= 2.31 (host has 2.25)
     "pyright>=1.1.400",
     "pytest>=8.3",
     "ruff>=0.12",
     "shellcheck-py>=0.11.0.1",
+    "testcontainers[postgres]>=4.10",
     "types-pyyaml>=6.0",
 ]
 
@@ -53,11 +63,12 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101"]  # assert is fine in tests
+"**/tests/**" = ["S101", "S105", "S106"]  # asserts and throwaway credentials in tests
+"tests/**" = ["S101", "S105", "S106"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
-include = ["packages", "services", "chaos", "deploy"]
+include = ["packages", "services", "chaos", "deploy", "tests"]
 exclude = ["**/.venv", "**/__pycache__"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
@@ -66,5 +77,6 @@ venv = ".venv"
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
-testpaths = ["packages", "services", "chaos", "deploy"]
+testpaths = ["packages", "services", "chaos", "deploy", "tests"]
 addopts = ["--import-mode=importlib", "-ra"]
+markers = ["integration: needs Docker (real Postgres and ElasticMQ containers)"]

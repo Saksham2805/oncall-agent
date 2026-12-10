@@ -1,0 +1,52 @@
+# Postgres 16 + pgvector: system of record for the product. On AWS this becomes RDS.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: oncall-agent}
+spec:
+  selector: {app.kubernetes.io/name: postgres}
+  ports: [{name: postgres, port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: oncall-agent}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: postgres}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: oncall-agent}
+    spec:
+      securityContext: {fsGroup: 999}
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:0.8.7-pg16-trixie
+          ports: [{containerPort: 5432, name: postgres}]
+          env:
+            - {name: POSTGRES_USER, value: oncall}
+            - {name: POSTGRES_DB, value: oncall}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: oncall-db, key: password}}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, oncall, -d, oncall]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: [pg_isready, -U, oncall, -d, oncall]}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 5Gi}}

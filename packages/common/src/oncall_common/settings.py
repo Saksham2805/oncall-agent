@@ -37,3 +37,19 @@ class CommonSettings(BaseSettings):
         default="http://localhost:4318",
         description="OTLP/HTTP base endpoint; traces go to <endpoint>/v1/traces",
     )
+
+
+class DataPlaneSettings(CommonSettings):
+    """Connection settings shared by services that use Postgres and the queues."""
+
+    database_url: str = Field(
+        default="postgresql+psycopg://oncall:oncall@localhost:5432/oncall",
+        description="SQLAlchemy URL (psycopg 3 driver)",
+    )
+    queue_endpoint: str | None = Field(
+        default="http://localhost:9324",
+        description="SQS-compatible endpoint; None means the real AWS SQS endpoint",
+    )
+    queue_region: str = "us-east-1"
+    alerts_queue: str = "alerts.fifo"
+    agent_tasks_queue: str = "agent-tasks.fifo"

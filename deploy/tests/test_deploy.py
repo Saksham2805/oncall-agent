@@ -6,7 +6,18 @@ import yaml
 
 DEPLOY = Path(__file__).resolve().parents[1]
 RULES = DEPLOY / "components" / "alert-rules" / "rules.yaml"
-COMPONENTS = ["monitoring", "loki", "tempo", "chaos-mesh", "alert-rules", "otel-demo", "alert-echo"]
+TESTBED = ["monitoring", "loki", "tempo", "chaos-mesh", "alert-rules", "otel-demo"]
+PRODUCT = [
+    "postgres",
+    "elasticmq",
+    "db-migrate",
+    "agent",
+    "ingest",
+    "correlator",
+    "dispatcher",
+    "control-api",
+]
+COMPONENTS = TESTBED + PRODUCT
 
 
 def all_rules() -> list[dict]:
@@ -67,3 +78,72 @@ def test_deploy_rejects_unknown_component() -> None:
     # Either the component check or the missing-cluster check fires, never an install.
     assert result.returncode != 0
     assert "unknown component" in result.stderr or "cluster-up" in result.stderr
+
+
+def render(path: Path) -> list[dict]:
+    env = {
+        "PATH": os.environ["PATH"],
+        "ONCALL_IMAGE": "example/app:abc",
+        "APP_NAMESPACE": "oncall-system",
+        "ELASTICMQ_CONFIG_HASH": "0" * 16,
+    }
+    out = subprocess.run(
+        ["envsubst", "${ONCALL_IMAGE} ${APP_NAMESPACE} ${ELASTICMQ_CONFIG_HASH}"],  # noqa: S607
+        input=path.read_text(), capture_output=True, text=True, check=True, env=env,
+    ).stdout  # fmt: skip
+    assert "${" not in out, f"unsubstituted variable in {path}"
+    return [d for d in yaml.safe_load_all(out) if d]
+
+
+def pod_specs(docs: list[dict]) -> list[dict]:
+    specs = []
+    for doc in docs:
+        if doc["kind"] in {"Deployment", "StatefulSet", "Job"}:
+            specs.append(doc["spec"]["template"]["spec"])
+    return specs
+
+
+def test_deploy_order_matches_dependencies() -> None:
+    order = subprocess.run(  # noqa: S603
+        [str(DEPLOY / "deploy.sh"), "list"], capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert order == COMPONENTS
+    position = {name: i for i, name in enumerate(order)}
+    # stores before their users; agent before the dispatcher that calls it
+    assert position["postgres"] < position["db-migrate"] < position["ingest"]
+    assert position["elasticmq"] < position["ingest"]
+    assert position["agent"] < position["dispatcher"]
+
+
+def test_product_manifests_render_with_limits_and_locked_down_containers() -> None:
+    for name in PRODUCT:
+        docs = render(DEPLOY / "components" / name / "manifest.yaml")
+        assert all(d["metadata"].get("namespace") == "oncall-system" for d in docs), name
+        for spec in pod_specs(docs):
+            for container in spec["containers"]:
+                resources = container.get("resources", {})
+                assert resources.get("requests") and resources.get("limits", {}).get("memory"), name
+                if container["image"] == "example/app:abc":  # our image: fully locked down
+                    assert spec["securityContext"]["runAsNonRoot"] is True, name
+                    sc = container["securityContext"]
+                    assert sc["readOnlyRootFilesystem"] is True, name
+                    assert sc["allowPrivilegeEscalation"] is False, name
+                    assert sc["capabilities"]["drop"] == ["ALL"], name
+
+
+def test_alertmanager_sends_only_service_alerts_to_ingest_with_a_token() -> None:
+    values = yaml.safe_load((DEPLOY / "components" / "monitoring" / "values.yaml").read_text())
+    config = values["alertmanager"]["config"]
+    assert config["route"]["receiver"] == "null"
+    assert config["route"]["routes"][0] == {
+        "receiver": "oncall-agent",
+        "matchers": ['service_name != ""'],
+    }
+    webhook = next(r for r in config["receivers"] if r["name"] == "oncall-agent")[
+        "webhook_configs"
+    ][0]
+    assert webhook["url"].startswith("http://ingest.")
+    assert webhook["http_config"]["authorization"]["credentials_file"].endswith(
+        "oncall-ingest-token/token"
+    )
+    assert "oncall-ingest-token" in values["alertmanager"]["alertmanagerSpec"]["secrets"]

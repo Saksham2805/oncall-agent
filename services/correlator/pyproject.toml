@@ -1,0 +1,16 @@
+[project]
+name = "oncall-correlator"
+version = "0.1.0"
+description = "Groups alerts into incidents and starts investigations"
+requires-python = ">=3.12"
+dependencies = ["oncall-common"]
+
+[project.scripts]
+oncall-correlator = "oncall_correlator.main:main"
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

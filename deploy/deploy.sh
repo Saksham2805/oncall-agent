@@ -14,8 +14,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/scripts/lib.sh"
 
-# Install order matters: stores before producers, CRD providers before their users.
-COMPONENTS=(monitoring loki tempo chaos-mesh alert-rules otel-demo alert-echo)
+# Install order matters: stores before producers, CRD providers before their users, the
+# database before the migration, the agent before the dispatcher that calls it.
+COMPONENTS=(
+  monitoring loki tempo chaos-mesh alert-rules otel-demo                  # testbed
+  postgres elasticmq db-migrate agent ingest correlator dispatcher control-api  # product
+)
 
 usage() { sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 

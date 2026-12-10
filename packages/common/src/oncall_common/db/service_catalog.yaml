@@ -1,0 +1,28 @@
+# Call dependencies of the OpenTelemetry Demo services (caller -> callees), used by the
+# correlator to group alerts on neighbouring services into one incident. Service names
+# match the `service_name` label on alerts. flagd is omitted: almost every service reads
+# flags, so treating it as a dependency would merge unrelated incidents.
+services:
+  frontend-proxy: {tier: edge, dependencies: [frontend, image-provider, load-generator]}
+  frontend:
+    tier: frontend
+    dependencies: [ad, cart, checkout, currency, product-catalog, recommendation, shipping]
+  checkout:
+    tier: backend
+    dependencies: [cart, currency, email, payment, product-catalog, shipping, kafka]
+  cart: {tier: backend, dependencies: [valkey-cart]}
+  recommendation: {tier: backend, dependencies: [product-catalog]}
+  product-catalog: {tier: backend, dependencies: [astronomy-db]}
+  shipping: {tier: backend, dependencies: [quote]}
+  accounting: {tier: backend, dependencies: [kafka]}
+  fraud-detection: {tier: backend, dependencies: [kafka]}
+  ad: {tier: backend, dependencies: []}
+  currency: {tier: backend, dependencies: []}
+  email: {tier: backend, dependencies: []}
+  payment: {tier: backend, dependencies: []}
+  quote: {tier: backend, dependencies: []}
+  image-provider: {tier: backend, dependencies: []}
+  load-generator: {tier: synthetic, dependencies: []}
+  kafka: {tier: infra, dependencies: []}
+  valkey-cart: {tier: infra, dependencies: []}
+  astronomy-db: {tier: infra, dependencies: []}

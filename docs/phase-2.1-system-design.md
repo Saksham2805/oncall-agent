@@ -10,7 +10,7 @@ Diagrams use Mermaid and render on GitHub. Colours used throughout:
 
 - **green**: built and verified live
 - **amber**: designed here, not built yet
-- **grey, dashed**: temporary stand-in that will be removed
+- **grey, dashed**: running, but a stand-in that a later phase replaces (today: the stub agent)
 
 ---
 
@@ -21,9 +21,9 @@ The project has two halves, and only one of them exists so far.
 | Half | What it is | Status |
 |---|---|---|
 | **Testbed** | A realistic system that breaks in known ways, plus the monitoring that notices. This is the agent's environment and its exam. | **Done** (Phases 0 and 1) |
-| **Product** | The AI on-call engineer itself: turns alerts into incidents, investigates, proposes a fix, waits for approval, acts, verifies, writes the postmortem. | **Not started** (only a health-check stub of `ingest` exists) |
+| **Product** | The AI on-call engineer itself: turns alerts into incidents, investigates, proposes a fix, waits for approval, acts, verifies, writes the postmortem. | **Data plane done** (Phase 2.2): alerts become incidents, visible live in the UI. The agent is a stub; tools, gateway and the real agent are next. |
 
-So yes: the main application is not here yet. Everything built so far exists so the agent has
+The AI part of the application (the agent) is not here yet. Everything built so far exists so the agent has
 something real to investigate and a recorded ground truth to be graded against. Without it, the
 agent could only be demoed on made-up data, and its accuracy could not be measured.
 
@@ -34,7 +34,7 @@ agent could only be demoed on made-up data, and its accuracy could not be measur
 | 0 | Repo, tooling, CI | ✅ done (`7dcc9e9`, `2f3781a`) |
 | 1 | Testbed: cluster, demo app, observability, alert rules, fault injector, deploy scripts | ✅ done, live-verified (`78362ea`) |
 | **2.1** | **System design (this document)** | ✅ accepted |
-| 2.2 | Data plane: Postgres, queue, `ingest`, `correlator`, `dispatcher`, `control-api`, minimal read-only UI | ⬜ next |
+| 2.2 | Data plane: Postgres, queue, `ingest`, `correlator`, `dispatcher`, `control-api`, minimal read-only UI | ✅ done, live-verified |
 | 3 | Tool servers (MCP) and tool gateway with Cedar authorization | ⬜ |
 | 4 | **The agent** (LangGraph investigation graph) | ⬜ |
 | 5 | Approval in the UI, actions, recovery verification, postmortem, memory | ⬜ |
@@ -43,8 +43,10 @@ agent could only be demoed on made-up data, and its accuracy could not be measur
 | 8 | AWS (Bedrock + AgentCore) | ⬜ |
 | 9 | Portfolio: README, demo video, write-up | ⬜ |
 
-Roughly 2 of 14 planned weeks are done. Counted by components: 12 of 12 testbed components are
-built, 0 of 12 product components are.
+Roughly 4 of 14 planned weeks are done. Counted by components: all 12 testbed components are
+built; of the 12 product components, 7 are built (ingest, queues, correlator, Postgres,
+dispatcher, control-api, minimal UI), the agent runs as a stub, and 4 are not started (tool
+servers, actions server, gateway, eval harness).
 
 ---
 
@@ -79,17 +81,17 @@ flowchart LR
 
   subgraph PRODUCT["Product: the AI on-call engineer"]
     direction TB
-    ING["ingest"]:::todo
-    Q[("queues<br/>ElasticMQ / SQS")]:::todo
-    COR["correlator"]:::todo
-    DB[("Postgres<br/>+ pgvector")]:::todo
-    DIS["dispatcher"]:::todo
-    AGENT["agent<br/>LangGraph"]:::todo
+    ING["ingest"]:::done
+    Q[("queues<br/>ElasticMQ / SQS")]:::done
+    COR["correlator"]:::done
+    DB[("Postgres<br/>+ pgvector")]:::done
+    DIS["dispatcher"]:::done
+    AGENT["agent<br/>stub today, LangGraph in Phase 4"]:::temp
     GW["tool gateway<br/>Cedar + redaction + audit"]:::todo
     TOOLS["read-only tools<br/>metrics, logs, traces, k8s,<br/>changes, knowledge"]:::todo
     ACT["actions server<br/>write, approval-bound"]:::todo
-    CAPI["control-api<br/>REST + SSE"]:::todo
-    UI["operator UI"]:::todo
+    CAPI["control-api<br/>REST + SSE"]:::done
+    UI["operator UI"]:::done
     ING --> Q --> COR --> DB
     COR --> Q
     Q --> DIS --> AGENT
@@ -102,10 +104,7 @@ flowchart LR
     CAPI -->|resume| Q
   end
 
-  ECHO["alert-echo<br/>temporary receiver"]:::temp
-
-  AM -->|webhook today| ECHO
-  AM -->|webhook from 2.2| ING
+  AM -->|"webhook, bearer token"| ING
   TOOLS -->|PromQL / LogQL / TraceQL| PROM
   TOOLS --> LOKI
   TOOLS --> TEMPO
@@ -118,9 +117,9 @@ flowchart LR
   classDef temp fill:#e5e7eb,stroke:#6b7280,stroke-dasharray:5 5,color:#374151
 ```
 
-The only connection between the halves today is Alertmanager's webhook, which goes to
-`alert-echo`, a throwaway receiver that logs each alert. In Phase 2.2 `ingest` takes its place
-and `alert-echo` is deleted.
+The halves connect through Alertmanager's webhook to `ingest` (bearer-token authenticated).
+Only alerts that carry a `service_name` label are routed to it; the monitoring stack's own
+housekeeping alerts stay in Alertmanager.
 
 ---
 
@@ -149,15 +148,16 @@ sequenceDiagram
   APP->>P: errors, latency, restarts (via collector)
   P->>P: alert rule fires (for: 1-2m)
   P->>AM: firing alert
-  Note over F,AM: Built and verified today (F01: fires in ~190s)
+  Note over F,AM: Testbed (Phase 1). F01 fires in 2-3 minutes
 
-  AM->>I: POST /alertmanager (signed)
+  AM->>I: POST /alertmanager (bearer token)
   I->>DB: upsert alert (idempotent on fingerprint)
   I->>Q: alerts.fifo
   I-->>AM: 202 Accepted
   Q->>C: alert
   C->>DB: attach to open incident, or open a new one
   C->>Q: agent-tasks.fifo {type: start}
+  Note over I,C: Data plane (Phase 2.2). F01 incident opens ~10s after the alert fires
   Q->>D: task (one at a time per incident)
   D->>A: POST /invocations {incident_id, thread_id}
 
@@ -233,7 +233,6 @@ sequenceDiagram
 | Chaos Mesh | Pod kills, network delay, stress, DNS faults | ns `chaos-mesh` | `deploy/components/chaos-mesh/` |
 | chaos CLI | Fault catalog with ground truth; inject, revert, wait for alert, baseline check | host (`uv run chaos`) | `chaos/` |
 | Deploy framework | `deploy.sh up/down/status`, per-component install/uninstall, guarded targeting | host | `deploy/` |
-| alert-echo | **Temporary.** Logs every webhook. Replaced by `ingest` in 2.2 | ns `oncall-system` | `deploy/components/alert-echo/` |
 
 ### 4.2 Product (to build)
 
@@ -294,18 +293,17 @@ flowchart TB
       CM2["Chaos Mesh"]:::done
     end
     subgraph NS_SYS["ns: oncall-system"]
-      ECHO2["alert-echo"]:::temp
-      ING2["ingest"]:::todo
-      MQ["elasticmq"]:::todo
-      PG["postgres + pgvector"]:::todo
-      COR2["correlator"]:::todo
-      DIS2["dispatcher"]:::todo
-      AG2["agent"]:::todo
+      ING2["ingest"]:::done
+      MQ["elasticmq"]:::done
+      PG["postgres + pgvector"]:::done
+      COR2["correlator"]:::done
+      DIS2["dispatcher"]:::done
+      AG2["agent (stub)"]:::temp
       GW2["gateway"]:::todo
       TL2["tools<br/>SA: read-only"]:::todo
       AC2["actions<br/>SA: write on otel-demo"]:::todo
-      API2["control-api"]:::todo
-      UI2["ui"]:::todo
+      API2["control-api"]:::done
+      UI2["ui"]:::done
     end
   end
 
@@ -314,8 +312,7 @@ flowchart TB
   DEV --> KIND
   BROWSER --> GRAF2
   BROWSER --> UI2
-  AM2 --> ECHO2
-  AM2 -.-> ING2
+  AM2 --> ING2
   AG2 --> OPENAI
   TL2 --> PROM2
   TL2 --> LOKI2
@@ -519,8 +516,9 @@ checkpoint tables.
 
 ### 9.1 Into the product: Alertmanager webhook
 
-`POST /alertmanager` on `ingest`, standard Alertmanager webhook v4 payload, HMAC signature
-header. Returns `202`. The labels the rules guarantee: `alertname`, `service_name`, `severity`.
+`POST /alertmanager` on `ingest`, standard Alertmanager webhook v4 payload, authenticated with a
+bearer token (Alertmanager's native `http_config.authorization`, read from a mounted secret).
+Returns `202`; returns `503` if storing or publishing fails, so Alertmanager retries. The labels the rules guarantee: `alertname`, `service_name`, `severity`.
 
 ### 9.2 Queue messages
 
@@ -607,9 +605,9 @@ redacted before the model sees them.
 
 ```mermaid
 flowchart LR
-  P0["0 setup"]:::done --> P1["1 testbed"]:::done --> P21["2.1 design"]:::now
-  P21 --> P22["2.2 data plane<br/>alerts become incidents"]:::todo
-  P22 --> P3["3 tools + gateway<br/>the agent's senses and hands"]:::todo
+  P0["0 setup"]:::done --> P1["1 testbed"]:::done --> P21["2.1 design"]:::done
+  P21 --> P22["2.2 data plane<br/>alerts become incidents"]:::done
+  P22 --> P3["3 tools + gateway<br/>the agent's senses and hands"]:::now
   P3 --> P4["4 agent<br/>the brain"]:::todo
   P4 --> P5["5 approval, actions,<br/>verify, memory"]:::todo
   P5 --> P6["6 evals"]:::todo
@@ -651,6 +649,39 @@ Why this order: each step is testable on its own against the live testbed.
 
 ---
 
+## 11a. Phase 2.2 as built
+
+Verified on the live cluster on 2026-12-10:
+
+| Check | Result |
+|---|---|
+| F01 injected: alert fires | after 121 s |
+| Alert to incident | ~10 s (Alertmanager `group_wait`); one incident covering `payment` and `checkout` |
+| Stub agent run | `open` → `investigating` → `monitoring` within the same second |
+| F01 reverted: alert clears | after 91 s; incident `resolved` and streamed live to an open SSE connection |
+| 30-alert storm + 30 repeats through the real webhook | 30 messages published, **1 incident** with 30 alerts |
+| Dead-letter queues after all runs | empty |
+| Poison message, publish failure, redelivery, SSE replay | covered by integration tests on real Postgres and ElasticMQ |
+
+Where the build differs from the design above:
+
+- **Webhook auth** is a bearer token, not an HMAC signature. Alertmanager supports bearer
+  tokens natively; HMAC would have needed a relay.
+- **Alertmanager routing**: only alerts with a `service_name` label reach `ingest`.
+- **One image** for all product services and the UI (243 MB). Each Deployment picks its command.
+- **Correlation** is serialized by a Postgres advisory lock, so even concurrent correlators
+  cannot open two incidents for one fault.
+- **Publishing is retry-safe**: `ingest` records what it last published per alert and
+  republishes on Alertmanager's retry after a failure; the correlator enqueues each
+  incident's start task exactly once.
+- **ElasticMQ keeps messages in memory.** A restart loses in-flight messages; alerts stay in
+  Postgres and Alertmanager re-sends, and durable SQS replaces it on AWS.
+- **Known cosmetic quirk**: when several alerts of an incident clear in the same webhook, the
+  timeline can show `resolved` between their `alert_resolved` events, because the database
+  already had all of them resolved when the first was processed.
+
+---
+
 ## 12. Decisions in this document
 
 | # | Decision | Why | Status |
@@ -659,7 +690,7 @@ Why this order: each step is testable on its own against the live testbed.
 | D2 | Service images built locally and loaded into kind; no registry | Slow network, single node | accepted with D1 |
 | D3 | Postgres as a plain StatefulSet with the `pgvector/pgvector:pg16` image, not an operator | Smallest footprint locally; RDS replaces it on AWS | accepted with D1 |
 | D4 | One `tools` Deployment hosting all read-only MCP servers; `actions` is a separate Deployment with its own ServiceAccount | Saves memory; keeps the write boundary real | accepted with D1 |
-| D5 | `alert-echo` removed once `ingest` receives the webhook | It was only a stand-in | accepted |
+| D5 | `alert-echo` removed once `ingest` receives the webhook | It was only a stand-in | done |
 | D6 | A minimal, read-only UI ships in Phase 2.2 (incident list, live timeline), built in Next.js so it grows into the full UI instead of being replaced | Incidents are visible as soon as they exist | accepted |
 | D7 | Approvals happen in the UI only. Slack is added later as a second client of the same `POST /proposals/{id}/decision` endpoint, so it needs no change to the agent or the token flow | Keep Phase 5 small; Slack becomes a thin adapter | accepted |
 

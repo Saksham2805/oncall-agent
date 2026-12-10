@@ -4,7 +4,7 @@ SHELL := /bin/bash
 UV ?= uv
 
 .PHONY: help setup lock fmt lint typecheck test check precommit run-ingest clean \
-	cluster-up cluster-down deploy undeploy deploy-status prepull port-forward chaos-list
+	cluster-up cluster-down images deploy undeploy deploy-status prepull port-forward chaos-list ui-dev
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make <target>\n\nTargets:\n"} \
@@ -50,6 +50,9 @@ cluster-up: ## Create the local kind cluster (own kubeconfig)
 cluster-down: ## Delete the local kind cluster
 	deploy/deploy.sh cluster-down
 
+images: ## Build the product image (services + UI) and load it into kind
+	deploy/scripts/build-images.sh
+
 deploy: ## Deploy all components to the target cluster (COMPONENTS="loki tempo" for a subset)
 	deploy/deploy.sh up $(COMPONENTS)
 
@@ -62,8 +65,11 @@ deploy-status: ## Helm releases and pod counts per namespace
 prepull: ## Pre-pull all images one at a time and load them into kind (slow links)
 	deploy/scripts/prepull-images.sh --load
 
-port-forward: ## Grafana :3000, Prometheus :9090, Alertmanager :9093, demo :8080
+port-forward: ## UI :8090, Grafana :3000, Prometheus :9090, Alertmanager :9093, demo :8080
 	deploy/scripts/port-forward.sh
 
 chaos-list: ## List catalogued faults
 	$(UV) run chaos list
+
+ui-dev: ## Run the UI dev server on :3001 against a control-api on :8090 (make port-forward)
+	cd ui && npm install && API_URL=http://localhost:8090 npm run dev

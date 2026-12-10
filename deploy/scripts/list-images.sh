@@ -16,4 +16,5 @@ emit() { # name chart version
   emit chaos-mesh chaos-mesh/chaos-mesh "$CHAOS_MESH_VERSION"
   emit otel-demo open-telemetry/opentelemetry-demo "$OTEL_DEMO_VERSION"
   cat "$DEPLOY_DIR"/components/*/*.yaml 2>/dev/null
-} | grep -E '^\s+(- )?image:' | sed -E 's/.*image:\s*//; s/["'"'"']//g' | sort -u
+} | grep -E '^\s+(- )?image:' | sed -E 's/.*image:\s*//; s/["'"'"']//g' | grep -v '\$' | sort -u
+# Lines with $ are the locally built product image (see build-images.sh), never pulled.

@@ -29,3 +29,6 @@ node_modules/
 .terraform/
 *.tfstate
 *.tfstate.*
+
+# Local build records (deploy/scripts/build-images.sh)
+deploy/local/*.env

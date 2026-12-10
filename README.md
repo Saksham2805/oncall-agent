@@ -4,7 +4,7 @@ An AI on-call engineer. It receives alerts from a Kubernetes system, groups them
 
 Accuracy is measured with a fault-injection benchmark: every injected fault has a known root cause.
 
-> Status: the testbed (a demo microservice app on Kubernetes, its monitoring, and a fault injector) is built and verified. The agent itself is designed but not built yet.
+> Status: the testbed (a demo microservice app on Kubernetes, its monitoring, and a fault injector) and the data plane (alerts become incidents, shown live in a web UI) are built and verified on a live cluster. The AI agent is next; a stub stands in for it today.
 >
 > - [docs/phase-2.1-system-design.md](docs/phase-2.1-system-design.md): diagrams of the whole system, the end-to-end flow, every component, and what is built so far
 > - [docs/plan.md](docs/plan.md): full implementation plan
@@ -27,7 +27,8 @@ make help      # all targets
 ## Repository layout
 ```
 packages/common/   shared settings, logging, telemetry
-services/          ingest (stub today); later correlator, dispatcher, agent, gateway, tools, control_api
+services/          ingest, correlator, dispatcher, agent (stub), control_api; later gateway, tools
+ui/                operator UI (Next.js, static export served by control_api)
 chaos/             fault catalog with ground truth, and the chaos CLI
 deploy/            deploy.sh, one folder per component, local kind config; later aws (terraform)
 docs/              system design, plan, decision records

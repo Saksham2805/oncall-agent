@@ -1,0 +1,52 @@
+# Receives Alertmanager webhooks (bearer token), stores alerts, publishes state changes.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingest
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: ingest, app.kubernetes.io/part-of: oncall-agent}
+spec:
+  selector: {app.kubernetes.io/name: ingest}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ingest
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: ingest, app.kubernetes.io/part-of: oncall-agent}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: ingest}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: ingest, app.kubernetes.io/part-of: oncall-agent}
+    spec:
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: ingest
+          image: ${ONCALL_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: [uvicorn, "oncall_ingest.app:create_app", --factory, --host, "0.0.0.0", --port, "8080", --no-access-log]
+          ports: [{containerPort: 8080, name: http}]
+          env:
+            - {name: ONCALL_SERVICE_NAME, value: ingest}
+            - {name: ONCALL_LOG_JSON, value: "true"}
+            - name: ONCALL_DATABASE_URL
+              valueFrom: {secretKeyRef: {name: oncall-db, key: url}}
+            - {name: ONCALL_QUEUE_ENDPOINT, value: "http://elasticmq.${APP_NAMESPACE}.svc:9324"}
+            - name: ONCALL_WEBHOOK_TOKEN
+              valueFrom: {secretKeyRef: {name: oncall-ingest-token, key: token}}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]

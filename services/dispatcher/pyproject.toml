@@ -1,0 +1,16 @@
+[project]
+name = "oncall-dispatcher"
+version = "0.1.0"
+description = "Consumes agent tasks and invokes the agent"
+requires-python = ">=3.12"
+dependencies = ["httpx>=0.28", "oncall-common"]
+
+[project.scripts]
+oncall-dispatcher = "oncall_dispatcher.main:main"
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

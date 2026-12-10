@@ -16,6 +16,8 @@ source "$DEPLOY_DIR/versions.env"
 
 KIND_CLUSTER_NAME="${ONCALL_KIND_CLUSTER:-oncall}"
 LOCAL_KUBECONFIG="$DEPLOY_DIR/local/kubeconfig.yaml"
+APP_IMAGE_FILE="$DEPLOY_DIR/local/app-image.env"
+APP_NAMESPACE="${ONCALL_NAMESPACE:-oncall-system}"
 
 log() { printf '\033[36m[deploy]\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[33m[deploy]\033[0m %s\n' "$*" >&2; }
@@ -95,3 +97,64 @@ ensure_ready() {
   export KUBE_CONTEXT PROFILE
   if [ -z "${REPOS_SYNCED:-}" ]; then helm_repos_sync; export REPOS_SYNCED=1; fi
 }
+
+# ---------------------------------------------------------------- product components
+
+# The product image: ONCALL_IMAGE if set (e.g. a registry image for a remote cluster),
+# otherwise the last local build recorded by scripts/build-images.sh.
+resolve_app_image() {
+  if [ -z "${ONCALL_IMAGE:-}" ] && [ -f "$APP_IMAGE_FILE" ]; then
+    # shellcheck disable=SC1090
+    source "$APP_IMAGE_FILE"
+  fi
+  [ -n "${ONCALL_IMAGE:-}" ] || die "no product image; run deploy/scripts/build-images.sh or set ONCALL_IMAGE"
+  export ONCALL_IMAGE
+}
+
+ensure_namespace() {
+  kc get namespace "$1" >/dev/null 2>&1 || kc create namespace "$1" >/dev/null
+}
+
+random_secret() { head -c 32 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 32; }
+
+# ensure_secret <namespace> <name> <key=value>...: create once; never overwrite, so
+# re-running an install keeps passwords and tokens stable.
+ensure_secret() {
+  local ns="$1" name="$2"
+  shift 2
+  if kc -n "$ns" get secret "$name" >/dev/null 2>&1; then return 0; fi
+  local args=()
+  for kv in "$@"; do args+=("--from-literal=$kv"); done
+  kc -n "$ns" create secret generic "$name" "${args[@]}" >/dev/null
+  log "created secret $ns/$name"
+}
+
+secret_value() { kc -n "$1" get secret "$2" -o "jsonpath={.data.$3}" | base64 -d; }
+
+# The bearer token Alertmanager presents to ingest. It lives in the product namespace and
+# is mirrored into the monitoring namespace, where Alertmanager mounts it as a file.
+ensure_ingest_token() {
+  ensure_namespace "$APP_NAMESPACE"
+  ensure_secret "$APP_NAMESPACE" oncall-ingest-token "token=$(random_secret)"
+  local token
+  token="$(secret_value "$APP_NAMESPACE" oncall-ingest-token token)"
+  ensure_namespace observability
+  kc -n observability create secret generic oncall-ingest-token --from-literal="token=$token" \
+    --dry-run=client -o yaml | kc apply -f - >/dev/null
+}
+
+# apply_app_manifest <file>: substitute only the variables below, then apply.
+apply_app_manifest() {
+  resolve_app_image
+  export APP_NAMESPACE
+  # shellcheck disable=SC2016
+  envsubst '${ONCALL_IMAGE} ${APP_NAMESPACE}' <"$1" | kc apply -f -
+}
+
+delete_app_manifest() {
+  # shellcheck disable=SC2016
+  ONCALL_IMAGE="${ONCALL_IMAGE:-unused}" APP_NAMESPACE="$APP_NAMESPACE" \
+    envsubst '${ONCALL_IMAGE} ${APP_NAMESPACE}' <"$1" | kc delete --ignore-not-found -f -
+}
+
+wait_rollout() { kc -n "$APP_NAMESPACE" rollout status "$1" --timeout="${ROLLOUT_TIMEOUT:-300s}"; }
