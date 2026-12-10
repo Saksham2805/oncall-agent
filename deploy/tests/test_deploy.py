@@ -11,6 +11,9 @@ PRODUCT = [
     "postgres",
     "elasticmq",
     "db-migrate",
+    "tools",
+    "actions",
+    "gateway",
     "agent",
     "ingest",
     "correlator",
@@ -85,10 +88,11 @@ def render(path: Path) -> list[dict]:
         "PATH": os.environ["PATH"],
         "ONCALL_IMAGE": "example/app:abc",
         "APP_NAMESPACE": "oncall-system",
+        "TARGET_NAMESPACE": "otel-demo",
         "ELASTICMQ_CONFIG_HASH": "0" * 16,
     }
     out = subprocess.run(
-        ["envsubst", "${ONCALL_IMAGE} ${APP_NAMESPACE} ${ELASTICMQ_CONFIG_HASH}"],  # noqa: S607
+        ["envsubst", "${ONCALL_IMAGE} ${APP_NAMESPACE} ${TARGET_NAMESPACE} ${ELASTICMQ_CONFIG_HASH}"],  # noqa: S607
         input=path.read_text(), capture_output=True, text=True, check=True, env=env,
     ).stdout  # fmt: skip
     assert "${" not in out, f"unsubstituted variable in {path}"
@@ -113,12 +117,38 @@ def test_deploy_order_matches_dependencies() -> None:
     assert position["postgres"] < position["db-migrate"] < position["ingest"]
     assert position["elasticmq"] < position["ingest"]
     assert position["agent"] < position["dispatcher"]
+    assert position["tools"] < position["gateway"] and position["actions"] < position["gateway"]
+
+
+def test_dockerfile_copies_every_workspace_package() -> None:
+    root = DEPLOY.parent
+    members = sorted(str(p.relative_to(root)) for p in root.glob("*/pyproject.toml")) + sorted(
+        str(p.relative_to(root)) for p in root.glob("*/*/pyproject.toml")
+    )
+    dockerfile = (root / "Dockerfile").read_text()
+    missing = [m for m in members if f"COPY {m}" not in dockerfile and m != "ui/pyproject.toml"]
+    assert not missing, f"Dockerfile does not copy {missing}"
+
+
+def test_only_the_actions_server_can_write_to_the_target_namespace() -> None:
+    writes = {"create", "update", "patch", "delete", "deletecollection"}
+    for name in PRODUCT:
+        for doc in render(DEPLOY / "components" / name / "manifest.yaml"):
+            if doc["kind"] != "Role":
+                continue
+            verbs = {v for rule in doc["rules"] for v in rule["verbs"]}
+            if name != "actions":
+                assert not verbs & writes, f"{name} can write: {verbs & writes}"
 
 
 def test_product_manifests_render_with_limits_and_locked_down_containers() -> None:
     for name in PRODUCT:
         docs = render(DEPLOY / "components" / name / "manifest.yaml")
-        assert all(d["metadata"].get("namespace") == "oncall-system" for d in docs), name
+        namespaced = [d for d in docs if d["kind"] not in {"ClusterRoleBinding", "ClusterRole"}]
+        # Roles that grant access to the target system live there; everything else is ours.
+        for d in namespaced:
+            expected = "otel-demo" if d["kind"] in {"Role", "RoleBinding"} else "oncall-system"
+            assert d["metadata"].get("namespace") == expected, (name, d["kind"])
         for spec in pod_specs(docs):
             for container in spec["containers"]:
                 resources = container.get("resources", {})

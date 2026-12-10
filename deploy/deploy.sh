@@ -18,7 +18,8 @@ source "$HERE/scripts/lib.sh"
 # database before the migration, the agent before the dispatcher that calls it.
 COMPONENTS=(
   monitoring loki tempo chaos-mesh alert-rules otel-demo                  # testbed
-  postgres elasticmq db-migrate agent ingest correlator dispatcher control-api  # product
+  postgres elasticmq db-migrate tools actions gateway agent                     # product
+  ingest correlator dispatcher control-api
 )
 
 usage() { sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }

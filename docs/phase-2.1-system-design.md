@@ -21,7 +21,7 @@ The project has two halves, and only one of them exists so far.
 | Half | What it is | Status |
 |---|---|---|
 | **Testbed** | A realistic system that breaks in known ways, plus the monitoring that notices. This is the agent's environment and its exam. | **Done** (Phases 0 and 1) |
-| **Product** | The AI on-call engineer itself: turns alerts into incidents, investigates, proposes a fix, waits for approval, acts, verifies, writes the postmortem. | **Data plane done** (Phase 2.2): alerts become incidents, visible live in the UI. The agent is a stub; tools, gateway and the real agent are next. |
+| **Product** | The AI on-call engineer itself: turns alerts into incidents, investigates, proposes a fix, waits for approval, acts, verifies, writes the postmortem. | **Data plane, tools and gateway done** (Phases 2.2 and 3). The agent itself is still a stub; it is next. |
 
 The AI part of the application (the agent) is not here yet. Everything built so far exists so the agent has
 something real to investigate and a recorded ground truth to be graded against. Without it, the
@@ -35,7 +35,7 @@ agent could only be demoed on made-up data, and its accuracy could not be measur
 | 1 | Testbed: cluster, demo app, observability, alert rules, fault injector, deploy scripts | ✅ done, live-verified (`78362ea`) |
 | **2.1** | **System design (this document)** | ✅ accepted |
 | 2.2 | Data plane: Postgres, queue, `ingest`, `correlator`, `dispatcher`, `control-api`, minimal read-only UI | ✅ done, live-verified |
-| 3 | Tool servers (MCP) and tool gateway with Cedar authorization | ⬜ |
+| 3 | Tool servers (MCP) and tool gateway with Cedar authorization | ✅ done, live-verified |
 | 4 | **The agent** (LangGraph investigation graph) | ⬜ |
 | 5 | Approval in the UI, actions, recovery verification, postmortem, memory | ⬜ |
 | 6 | Evaluation: fault benchmark, ablations, CI gate | ⬜ |
@@ -43,10 +43,10 @@ agent could only be demoed on made-up data, and its accuracy could not be measur
 | 8 | AWS (Bedrock + AgentCore) | ⬜ |
 | 9 | Portfolio: README, demo video, write-up | ⬜ |
 
-Roughly 4 of 14 planned weeks are done. Counted by components: all 12 testbed components are
-built; of the 12 product components, 7 are built (ingest, queues, correlator, Postgres,
-dispatcher, control-api, minimal UI), the agent runs as a stub, and 4 are not started (tool
-servers, actions server, gateway, eval harness).
+Roughly 6 of 14 planned weeks are done. Counted by components: all 12 testbed components are
+built; of the 12 product components, 10 are built (ingest, queues, correlator, Postgres,
+dispatcher, control-api, minimal UI, tool servers, actions server, gateway), the agent runs
+as a stub, and the eval harness is not started.
 
 ---
 
@@ -87,9 +87,9 @@ flowchart LR
     DB[("Postgres<br/>+ pgvector")]:::done
     DIS["dispatcher"]:::done
     AGENT["agent<br/>stub today, LangGraph in Phase 4"]:::temp
-    GW["tool gateway<br/>Cedar + redaction + audit"]:::todo
-    TOOLS["read-only tools<br/>metrics, logs, traces, k8s,<br/>changes, knowledge"]:::todo
-    ACT["actions server<br/>write, approval-bound"]:::todo
+    GW["tool gateway<br/>Cedar + redaction + audit"]:::done
+    TOOLS["read-only tools<br/>metrics, logs, traces, k8s,<br/>changes, knowledge"]:::done
+    ACT["actions server<br/>write, approval-bound"]:::done
     CAPI["control-api<br/>REST + SSE"]:::done
     UI["operator UI"]:::done
     ING --> Q --> COR --> DB
@@ -299,9 +299,9 @@ flowchart TB
       COR2["correlator"]:::done
       DIS2["dispatcher"]:::done
       AG2["agent (stub)"]:::temp
-      GW2["gateway"]:::todo
-      TL2["tools<br/>SA: read-only"]:::todo
-      AC2["actions<br/>SA: write on otel-demo"]:::todo
+      GW2["gateway"]:::done
+      TL2["tools<br/>SA: read-only"]:::done
+      AC2["actions<br/>SA: write on otel-demo"]:::done
       API2["control-api"]:::done
       UI2["ui"]:::done
     end
@@ -607,8 +607,8 @@ redacted before the model sees them.
 flowchart LR
   P0["0 setup"]:::done --> P1["1 testbed"]:::done --> P21["2.1 design"]:::done
   P21 --> P22["2.2 data plane<br/>alerts become incidents"]:::done
-  P22 --> P3["3 tools + gateway<br/>the agent's senses and hands"]:::now
-  P3 --> P4["4 agent<br/>the brain"]:::todo
+  P22 --> P3["3 tools + gateway<br/>the agent's senses and hands"]:::done
+  P3 --> P4["4 agent<br/>the brain"]:::now
   P4 --> P5["5 approval, actions,<br/>verify, memory"]:::todo
   P5 --> P6["6 evals"]:::todo
   P6 --> P7["7 UI + hardening"]:::todo
@@ -679,6 +679,30 @@ Where the build differs from the design above:
 - **Known cosmetic quirk**: when several alerts of an incident clear in the same webhook, the
   timeline can show `resolved` between their `alert_resolved` events, because the database
   already had all of them resolved when the first was processed.
+
+## 11b. Phase 3 as built
+
+Verified on the live cluster on 2026-12-10, calling the gateway with the agent's own
+ServiceAccount token while F01 was active:
+
+| Check | Result |
+|---|---|
+| Tools listed through the gateway | 15 read, 4 write |
+| `get_red_metrics payment` | error ratio 47% (failing operation `PaymentService/Charge`) |
+| `list_recent_changes` | `paymentFailure off -> 50%` two minutes before the errors |
+| `get_trace_summary` | single error origin: `payment / charge`, "Invalid token" |
+| `detect_change_point payment` | shift at 09:01:59, score 0.85 |
+| Write without `dry_run` | preview only, plan returned |
+| Write without approval | denied (`no policy permits this call`) |
+| Write with an operator approval | executed; payment recovered; incident resolved 2 minutes later |
+| Same approval replayed | denied (`approval token has already been used`) |
+| Agent pod calling tools/actions directly | blocked by NetworkPolicy (connect timeout) |
+| Audit log | every call, with the Cedar policy that decided it |
+
+Design decisions are recorded in [ADR-0003](adr/0003-tool-access-through-an-authorizing-gateway.md).
+Two findings from the live run were fixed: trace error origins now ignore failing ancestors
+across non-failing spans (an HTTP 4xx fails the client span but not the server span), and
+Tempo's metrics generator needed its service-graph processor enabled per tenant.
 
 ---
 

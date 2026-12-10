@@ -13,10 +13,12 @@ from oncall_chaos.catalog import (
     FlagFault,
 )
 from oncall_chaos.kube import Kubectl, KubectlError
+from oncall_common.changes import build_change_record
+from oncall_common.flags import FLAGD_CONFIGMAP, FLAGD_FILE, set_flag_variant
 
 STATE_CONFIGMAP = "chaos-state"
-FLAG_CONFIGMAP = "flagd-config"
-FLAG_FILE = "demo.flagd.json"
+FLAG_CONFIGMAP = FLAGD_CONFIGMAP
+FLAG_FILE = FLAGD_FILE
 FLAGD_LIVE_PATH = "/app/data/demo.flagd.json"
 
 
@@ -57,18 +59,23 @@ def _forget(kube: Kubectl, fault: Fault) -> None:
 
 
 # ---------------------------------------------------------------- flags
-def set_flag_variant(document: dict[str, Any], flag: str, variant: str) -> str:
-    """Set a flag's default variant in a flagd document; return the previous variant."""
-    flags = document["flags"]
-    if flag not in flags:
-        raise KeyError(f"flag '{flag}' not in flagd config")
-    if variant not in flags[flag]["variants"]:
-        raise ValueError(
-            f"variant '{variant}' not valid for {flag}: {list(flags[flag]['variants'])}"
+# Flag changes are recorded in the change log the way a flag console's audit log would be.
+# Deployment faults need no record (Kubernetes keeps ReplicaSet history) and Chaos Mesh
+# faults get none on purpose: they model failures nobody changed anything for.
+FLAG_CHANGE_ACTOR = "feature-flag-console"
+
+
+def _record_flag_change(kube: Kubectl, flag: str, before: str, after: str) -> None:
+    kube.apply(
+        build_change_record(
+            NAMESPACE,
+            kind="feature_flag",
+            service="flagd",
+            description=f"feature flag {flag} changed: {before} -> {after}",
+            actor=FLAG_CHANGE_ACTOR,
+            details={"flag": flag, "from": before, "to": after},
         )
-    previous = flags[flag]["defaultVariant"]
-    flags[flag]["defaultVariant"] = variant
-    return previous
+    )
 
 
 def _apply_flag_document(kube: Kubectl, document: dict[str, Any]) -> None:
@@ -103,13 +110,16 @@ def _inject_flag(kube: Kubectl, fault: Fault, m: FlagFault) -> dict[str, Any]:
     document = _flag_document(kube)
     previous = set_flag_variant(document, m.flag, m.variant)
     _apply_flag_document(kube, document)
+    _record_flag_change(kube, m.flag, previous, m.variant)
     return {"flag": m.flag, "variant": previous}
 
 
 def _revert_flag(kube: Kubectl, m: FlagFault, original: dict[str, Any]) -> None:
     document = _flag_document(kube)
-    set_flag_variant(document, original["flag"], original["variant"])
+    current = set_flag_variant(document, original["flag"], original["variant"])
     _apply_flag_document(kube, document)
+    if current != original["variant"]:
+        _record_flag_change(kube, original["flag"], current, original["variant"])
 
 
 # ---------------------------------------------------------------- bad deploy

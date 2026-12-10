@@ -21,11 +21,14 @@ ENV UV_COMPILE_BYTECODE=1 \
 WORKDIR /src
 COPY pyproject.toml uv.lock ./
 COPY packages/common/pyproject.toml packages/common/
+COPY services/actions/pyproject.toml services/actions/
 COPY services/agent/pyproject.toml services/agent/
 COPY services/control_api/pyproject.toml services/control_api/
 COPY services/correlator/pyproject.toml services/correlator/
 COPY services/dispatcher/pyproject.toml services/dispatcher/
+COPY services/gateway/pyproject.toml services/gateway/
 COPY services/ingest/pyproject.toml services/ingest/
+COPY services/tools/pyproject.toml services/tools/
 COPY chaos/pyproject.toml chaos/
 # Third-party dependencies only: this layer is cached until uv.lock changes.
 RUN --mount=type=cache,target=/root/.cache/uv \

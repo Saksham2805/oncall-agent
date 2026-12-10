@@ -1,0 +1,107 @@
+# Remediation actions (MCP). The only identity allowed to change the target namespace,
+# and only the resources the four actions touch.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: actions
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: actions, app.kubernetes.io/part-of: oncall-agent}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: oncall-actions-write
+  namespace: ${TARGET_NAMESPACE}
+  labels: {app.kubernetes.io/name: actions, app.kubernetes.io/part-of: oncall-agent}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, update, patch]
+  - apiGroups: [apps]
+    resources: [deployments/scale]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [replicasets]
+    verbs: [list]
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [flagd-config]
+    verbs: [get, update]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [create]  # change-log records; create cannot be limited by name
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: oncall-actions-write
+  namespace: ${TARGET_NAMESPACE}
+  labels: {app.kubernetes.io/name: actions, app.kubernetes.io/part-of: oncall-agent}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: oncall-actions-write}
+subjects: [{kind: ServiceAccount, name: actions, namespace: "${APP_NAMESPACE}"}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: actions
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: actions, app.kubernetes.io/part-of: oncall-agent}
+spec:
+  selector: {app.kubernetes.io/name: actions}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: actions
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: actions, app.kubernetes.io/part-of: oncall-agent}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app.kubernetes.io/name: actions}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: actions, app.kubernetes.io/part-of: oncall-agent}
+    spec:
+      serviceAccountName: actions
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: actions
+          image: ${ONCALL_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: [uvicorn, "oncall_actions.server:create_app", --factory, --host, "0.0.0.0", --port, "8080", --no-access-log]
+          ports: [{containerPort: 8080, name: http}]
+          env:
+            - {name: ONCALL_SERVICE_NAME, value: actions}
+            - {name: ONCALL_LOG_JSON, value: "true"}
+            - name: ONCALL_APPROVAL_SECRET
+              valueFrom: {secretKeyRef: {name: oncall-approval-key, key: key}}
+            - {name: ONCALL_TARGET_NAMESPACE, value: "${TARGET_NAMESPACE}"}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 384Mi}
+          volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+---
+# Only the gateway may call this server: every tool call must pass authorization and audit.
+# (Enforced where the CNI implements NetworkPolicy; kubelet probes are unaffected.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: actions-from-gateway-only
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: actions, app.kubernetes.io/part-of: oncall-agent}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: actions}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: gateway}}}]
+      ports: [{port: 8080}]

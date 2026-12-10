@@ -1,0 +1,13 @@
+[project]
+name = "oncall-actions"
+version = "0.1.0"
+description = "Write tools (rollback, restart, scale, feature flag) that require human approval"
+requires-python = ">=3.12"
+dependencies = ["fastmcp>=4.2,<5", "oncall-common", "uvicorn[standard]>=0.34"]
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

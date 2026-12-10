@@ -18,6 +18,7 @@ KIND_CLUSTER_NAME="${ONCALL_KIND_CLUSTER:-oncall}"
 LOCAL_KUBECONFIG="$DEPLOY_DIR/local/kubeconfig.yaml"
 APP_IMAGE_FILE="$DEPLOY_DIR/local/app-image.env"
 APP_NAMESPACE="${ONCALL_NAMESPACE:-oncall-system}"
+TARGET_NAMESPACE="${ONCALL_TARGET_NAMESPACE:-otel-demo}"
 
 log() { printf '\033[36m[deploy]\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[33m[deploy]\033[0m %s\n' "$*" >&2; }
@@ -143,18 +144,27 @@ ensure_ingest_token() {
     --dry-run=client -o yaml | kc apply -f - >/dev/null
 }
 
-# apply_app_manifest <file>: substitute only the variables below, then apply.
+# The approval key signs operator approvals (control-api) and is verified by the gateway
+# and the actions server. Generated once, never overwritten.
+ensure_approval_key() {
+  ensure_namespace "$APP_NAMESPACE"
+  ensure_secret "$APP_NAMESPACE" oncall-approval-key "key=$(random_secret)$(random_secret)"
+}
+
+# Variables a product manifest may use; nothing else is substituted.
+# shellcheck disable=SC2016
+APP_MANIFEST_VARS='${ONCALL_IMAGE} ${APP_NAMESPACE} ${TARGET_NAMESPACE}'
+
+# apply_app_manifest <file>: substitute only the variables above, then apply.
 apply_app_manifest() {
   resolve_app_image
-  export APP_NAMESPACE
-  # shellcheck disable=SC2016
-  envsubst '${ONCALL_IMAGE} ${APP_NAMESPACE}' <"$1" | kc apply -f -
+  export APP_NAMESPACE TARGET_NAMESPACE
+  envsubst "$APP_MANIFEST_VARS" <"$1" | kc apply -f -
 }
 
 delete_app_manifest() {
-  # shellcheck disable=SC2016
-  ONCALL_IMAGE="${ONCALL_IMAGE:-unused}" APP_NAMESPACE="$APP_NAMESPACE" \
-    envsubst '${ONCALL_IMAGE} ${APP_NAMESPACE}' <"$1" | kc delete --ignore-not-found -f -
+  ONCALL_IMAGE="${ONCALL_IMAGE:-unused}" APP_NAMESPACE="$APP_NAMESPACE" TARGET_NAMESPACE="$TARGET_NAMESPACE" \
+    envsubst "$APP_MANIFEST_VARS" <"$1" | kc delete --ignore-not-found -f -
 }
 
 wait_rollout() { kc -n "$APP_NAMESPACE" rollout status "$1" --timeout="${ROLLOUT_TIMEOUT:-300s}"; }

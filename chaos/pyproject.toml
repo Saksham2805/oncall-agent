@@ -4,9 +4,13 @@ version = "0.1.0"
 description = "Fault catalog and injector for the target system; every fault has a known root cause"
 requires-python = ">=3.12"
 dependencies = [
+    "oncall-common",
     "pydantic>=2.10",
     "pyyaml>=6.0",
 ]
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
 
 [project.scripts]
 chaos = "oncall_chaos.cli:main"

@@ -1,4 +1,14 @@
 # Investigation agent on the AgentCore Runtime contract (stub until Phase 4).
+# Its ServiceAccount has no Kubernetes permissions; it exists to give the agent an identity.
+# The projected token (audience oncall-gateway) is what it presents to the gateway.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent
+  namespace: ${APP_NAMESPACE}
+  labels: {app.kubernetes.io/name: agent, app.kubernetes.io/part-of: oncall-agent}
+automountServiceAccountToken: false
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -22,6 +32,8 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: agent, app.kubernetes.io/part-of: oncall-agent}
     spec:
+      serviceAccountName: agent
+      automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: agent
@@ -35,6 +47,8 @@ spec:
             - name: ONCALL_DATABASE_URL
               valueFrom: {secretKeyRef: {name: oncall-db, key: url}}
             - {name: ONCALL_QUEUE_ENDPOINT, value: "http://elasticmq.${APP_NAMESPACE}.svc:9324"}
+            - {name: ONCALL_GATEWAY_URL, value: "http://gateway.${APP_NAMESPACE}.svc:8080/mcp"}
+            - {name: ONCALL_GATEWAY_TOKEN_FILE, value: /var/run/secrets/oncall/gateway-token}
           readinessProbe:
             httpGet: {path: /ping, port: http}
             periodSeconds: 5
@@ -46,5 +60,12 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 96Mi}
             limits: {memory: 256Mi}
-          volumeMounts: [{name: tmp, mountPath: /tmp}]
-      volumes: [{name: tmp, emptyDir: {}}]
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: gateway-token, mountPath: /var/run/secrets/oncall, readOnly: true}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+        - name: gateway-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: oncall-gateway, expirationSeconds: 3600, path: gateway-token}

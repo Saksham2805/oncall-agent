@@ -17,7 +17,10 @@ running them twice changes nothing.
 | `postgres` | Postgres 16 + pgvector, generated password in secret `oncall-db` | `oncall-system` | manifest |
 | `elasticmq` | SQS-compatible queues and dead-letter queues ([elasticmq.conf](components/elasticmq/elasticmq.conf)) | `oncall-system` | manifest |
 | `db-migrate` | Job: migrations + service catalog seed | `oncall-system` | manifest |
-| `agent` | Agent on the AgentCore Runtime contract (stub until Phase 4) | `oncall-system` | manifest |
+| `tools` | Read-only MCP tools (metrics, logs, traces, Kubernetes, changes, runbooks); read-only RBAC on the target namespace | `oncall-system` | manifest |
+| `actions` | Write MCP tools (rollback, restart, scale, feature flag); the only identity that may change the target namespace | `oncall-system` | manifest |
+| `gateway` | MCP gateway: TokenReview authentication, Cedar authorization, redaction, audit | `oncall-system` | manifest |
+| `agent` | Agent on the AgentCore Runtime contract (stub until Phase 4); ServiceAccount `agent` is its identity at the gateway | `oncall-system` | manifest |
 | `ingest` | Alertmanager webhook receiver (bearer token in secret `oncall-ingest-token`) | `oncall-system` | manifest |
 | `correlator` | Alerts to incidents | `oncall-system` | manifest |
 | `dispatcher` | Agent tasks to agent invocations | `oncall-system` | manifest |
@@ -40,8 +43,9 @@ and deploy with `ONCALL_IMAGE=<registry>/oncall-agent:<tag>`.
 ### Secrets
 
 Created on first install and never overwritten, so reinstalling keeps them stable:
-`oncall-db` (database password and URL) and `oncall-ingest-token` (mirrored into
-`observability`, where Alertmanager mounts it). `postgres/uninstall.sh` keeps the data
+`oncall-db` (database password and URL), `oncall-ingest-token` (mirrored into
+`observability`, where Alertmanager mounts it) and `oncall-approval-key` (signs operator
+approvals; verified by the gateway and the actions server). `postgres/uninstall.sh` keeps the data
 volume and password; its header shows how to delete them.
 
 ## Prerequisites
@@ -106,6 +110,18 @@ uv run chaos inject F01 --wait-alert        # then: uv run chaos revert F01 --wa
 ```
 
 The injector uses the same target rules as the deploy scripts.
+
+## Calling tools by hand
+
+```bash
+kubectl -n oncall-system port-forward svc/gateway 18082:8080 &
+kubectl -n oncall-system create token agent --audience oncall-gateway > /tmp/token
+uv run oncall-mcp --token-file /tmp/token list
+uv run oncall-mcp --token-file /tmp/token call get_red_metrics '{"service": "payment"}'
+```
+
+Writes are previews unless `"dry_run": false` and an approval token are given; see
+`oncall-mcp --help` for minting one as an operator.
 
 ## Adding a component
 

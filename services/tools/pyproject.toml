@@ -1,0 +1,13 @@
+[project]
+name = "oncall-tools"
+version = "0.1.0"
+description = "Read-only MCP tools over metrics, logs, traces, Kubernetes, changes and runbooks"
+requires-python = ">=3.12"
+dependencies = ["fastmcp>=4.2,<5", "oncall-common", "uvicorn[standard]>=0.34"]
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

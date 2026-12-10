@@ -5,26 +5,32 @@ description = "AI on-call engineer: alert-driven multi-agent incident investigat
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "oncall-actions",
     "oncall-agent-service",
     "oncall-chaos",
     "oncall-common",
     "oncall-control-api",
     "oncall-correlator",
     "oncall-dispatcher",
+    "oncall-gateway",
     "oncall-ingest",
+    "oncall-tools",
 ]
 
 [tool.uv]
 package = false
 
 [tool.uv.sources]
+oncall-actions = { workspace = true }
 oncall-agent-service = { workspace = true }
 oncall-chaos = { workspace = true }
 oncall-common = { workspace = true }
 oncall-control-api = { workspace = true }
 oncall-correlator = { workspace = true }
 oncall-dispatcher = { workspace = true }
+oncall-gateway = { workspace = true }
 oncall-ingest = { workspace = true }
+oncall-tools = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/*", "services/*", "chaos"]
@@ -63,8 +69,8 @@ select = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "S105", "S106"]  # asserts and throwaway credentials in tests
-"tests/**" = ["S101", "S105", "S106"]
+"**/tests/**" = ["S101", "S105", "S106", "E501"]  # asserts, throwaway credentials, long fixture lines
+"tests/**" = ["S101", "S105", "S106", "E501"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]

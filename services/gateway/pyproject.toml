@@ -1,0 +1,16 @@
+[project]
+name = "oncall-gateway"
+version = "0.1.0"
+description = "MCP gateway: authentication, Cedar authorization, redaction and audit for every tool call"
+requires-python = ">=3.12"
+dependencies = ["cedarpy>=4.12,<5", "fastmcp>=4.2,<5", "oncall-common", "uvicorn[standard]>=0.34"]
+
+[project.scripts]
+oncall-mcp = "oncall_gateway.cli:main"
+
+[tool.uv.sources]
+oncall-common = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

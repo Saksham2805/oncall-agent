@@ -74,7 +74,9 @@ def engine(database_url: str) -> Iterator[Engine]:
 @pytest.fixture
 def factory(engine: Engine) -> Iterator[sessionmaker[Session]]:
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE incidents, alerts, incident_events, investigations, changes"))
+        conn.execute(
+            text("TRUNCATE incidents, alerts, incident_events, investigations, changes, tool_calls")
+        )
     factory = build_session_factory(engine)
     with transaction(factory) as session:
         seed_catalog(session)

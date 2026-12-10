@@ -1,0 +1,26 @@
+{
+  "_comment": "Every tool the gateway may forward, by group. A tool missing here is denied by default.",
+  "read": [
+    "get_red_metrics",
+    "detect_change_point",
+    "query_promql",
+    "top_error_signatures",
+    "search_logs",
+    "find_error_traces",
+    "get_trace_summary",
+    "get_service_dependencies",
+    "get_workload_status",
+    "get_events",
+    "get_rollout_history",
+    "get_resource_usage",
+    "list_recent_changes",
+    "search_runbooks",
+    "search_similar_incidents"
+  ],
+  "write": [
+    "rollback_deployment",
+    "restart_deployment",
+    "scale_deployment",
+    "set_feature_flag"
+  ]
+}

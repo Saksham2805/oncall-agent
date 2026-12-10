@@ -10,7 +10,13 @@ tempo:
     remoteWriteUrl: http://monitoring-kube-prometheus-prometheus.observability.svc:9090/api/v1/write
     processor:
       service_graphs: {}
-      span_metrics: {}
+  # Processors run only when enabled per tenant. Only the service graph: span metrics
+  # already come from the demo's collector (traces_span_metrics_*), and a second copy
+  # would just double the series.
+  overrides:
+    defaults:
+      metrics_generator:
+        processors: [service-graphs]
   receivers:
     otlp:
       protocols:

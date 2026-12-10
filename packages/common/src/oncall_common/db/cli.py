@@ -17,6 +17,7 @@ from alembic.config import Config
 
 from oncall_common.db.catalog import seed_catalog
 from oncall_common.db.session import build_engine, build_session_factory, ping, transaction
+from oncall_common.knowledge.runbooks import seed_runbooks
 from oncall_common.settings import DataPlaneSettings
 
 MIGRATIONS = Path(__file__).with_name("migrations")
@@ -64,8 +65,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         factory = build_session_factory(build_engine(url, pool_size=1))
         with transaction(factory) as session:
-            count = seed_catalog(session)
-        print(f"seeded {count} services")
+            services = seed_catalog(session)
+            runbooks = seed_runbooks(session)
+        print(f"seeded {services} services, {runbooks} runbooks")
     return 0
 
 
