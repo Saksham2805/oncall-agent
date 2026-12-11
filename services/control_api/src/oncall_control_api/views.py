@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from oncall_common.db.models import Alert, Incident, IncidentEvent
+from oncall_common.db.models import CLOSED_STATUSES, Alert, Incident, IncidentEvent
 
 
 class IncidentSummary(BaseModel):
@@ -83,7 +83,7 @@ def summarize(incident: Incident, counts: tuple[int, int]) -> IncidentSummary:
 def list_incidents(session: Session, status: str | None, limit: int) -> list[IncidentSummary]:
     query = select(Incident).order_by(Incident.opened_at.desc()).limit(limit)
     if status == "active":
-        query = query.where(Incident.status.not_in(("resolved", "failed")))
+        query = query.where(Incident.status.not_in(CLOSED_STATUSES))
     elif status:
         query = query.where(Incident.status == status)
     incidents = list(session.scalars(query))

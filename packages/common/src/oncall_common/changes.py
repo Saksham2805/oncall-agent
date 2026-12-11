@@ -13,6 +13,15 @@ from typing import Any
 CHANGE_LABEL = "oncall-agent/change-record"
 
 
+def flag_change_description(
+    flag: str, before: str, after: str, flag_description: str | None
+) -> str:
+    """Human text for a flag change; includes the flag's own description when it has one,
+    which is how a flag console shows what a flag does."""
+    text = f"feature flag {flag} changed: {before} -> {after}"
+    return f"{text} (flag description: {flag_description})" if flag_description else text
+
+
 def build_change_record(
     namespace: str, kind: str, service: str, description: str, actor: str, details: dict[str, Any]
 ) -> dict[str, Any]:

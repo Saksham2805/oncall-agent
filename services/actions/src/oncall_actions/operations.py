@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from oncall_common.approvals import ApprovalError, verify_approval
-from oncall_common.changes import build_change_record
+from oncall_common.changes import build_change_record, flag_change_description
 from oncall_common.flags import FLAGD_CONFIGMAP, FLAGD_FILE, set_flag_variant
 from oncall_common.kube import KubeClient
 from oncall_common.rollouts import (
@@ -216,7 +216,9 @@ def set_feature_flag(
             deps.namespace,
             kind="feature_flag",
             service="flagd",
-            description=f"feature flag {flag} changed: {previous} -> {variant}",
+            description=flag_change_description(
+                flag, previous, variant, document["flags"][flag].get("description")
+            ),
             actor=f"{ACTOR} (approved by {approver})",
             details={"flag": flag, "from": previous, "to": variant},
         ),

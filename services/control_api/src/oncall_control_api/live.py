@@ -12,16 +12,11 @@ from typing import Any
 
 import psycopg
 import structlog
-from sqlalchemy.engine import make_url
+
+from oncall_common.db.session import build_dsn  # noqa: F401 - re-exported for callers
 
 log = structlog.get_logger(__name__)
 CHANNEL = "oncall_events"
-
-
-def build_dsn(sqlalchemy_url: str) -> str:
-    return (
-        make_url(sqlalchemy_url).set(drivername="postgresql").render_as_string(hide_password=False)
-    )
 
 
 class Broadcaster:

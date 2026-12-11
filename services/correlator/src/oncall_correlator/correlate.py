@@ -2,19 +2,32 @@
 
 A firing alert joins an open incident when the incident already covers the alert's
 service, or covers a service one call away and saw an alert within the window.
-Otherwise it opens a new incident. Correlation runs under one transaction-scoped
-advisory lock, so two consumers can never open two incidents for the same fault.
+Otherwise it opens a new incident.
+
+A later alert can turn out to be one call away from *two* open incidents at once -
+a longer cascade whose middle service alerted after the ends did. When that happens the
+incidents are the same fault seen from two sides, so the newer one is merged into the
+older: its alerts move to the survivor and it is closed with status "merged", a status
+distinct from "resolved" (nothing cleared; the fault just has one record now).
+
+Correlation runs under one transaction-scoped advisory lock, so two consumers can never
+open two incidents for the same fault, or merge the same pair twice.
 """
 
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import any_, literal, select, text
+from sqlalchemy import any_, literal, select, text, update
 from sqlalchemy.orm import Session
 
 from oncall_common.db.catalog import load_graph, neighbours
-from oncall_common.db.incidents import append_event, count_firing_alerts, resolve_if_clear
+from oncall_common.db.incidents import (
+    append_event,
+    count_firing_alerts,
+    resolve_if_clear,
+    set_status,
+)
 from oncall_common.db.models import CLOSED_STATUSES, SEVERITY_RANK, Alert, Incident
 from oncall_common.schemas import AlertMessage
 
@@ -35,21 +48,52 @@ def max_severity(a: str, b: str) -> str:
     return a if SEVERITY_RANK.get(a, 1) >= SEVERITY_RANK.get(b, 1) else b
 
 
-def find_incident(
+def find_overlapping_incidents(
     session: Session, service: str, related: set[str], window: timedelta
-) -> Incident | None:
+) -> list[Incident]:
+    """Every open incident this alert could belong to, oldest first.
+
+    Zero: open a new incident. One: attach to it. More than one: the alert bridges
+    incidents that a shorter-range check could not connect; the caller merges the rest
+    into the oldest (index 0) before attaching.
+    """
     cutoff = datetime.now(UTC) - window
-    return session.scalars(
-        select(Incident)
-        .where(
-            Incident.status.not_in(CLOSED_STATUSES),
-            Incident.services.overlap(sorted(related)),
-            (literal(service) == any_(Incident.services)) | (Incident.last_alert_at >= cutoff),
+    return list(
+        session.scalars(
+            select(Incident)
+            .where(
+                Incident.status.not_in(CLOSED_STATUSES),
+                Incident.services.overlap(sorted(related)),
+                (literal(service) == any_(Incident.services)) | (Incident.last_alert_at >= cutoff),
+            )
+            .order_by(Incident.opened_at.asc())
+            .with_for_update()
         )
-        .order_by(Incident.last_alert_at.desc())
-        .limit(1)
-        .with_for_update()
-    ).first()
+    )
+
+
+def merge_incident(session: Session, survivor: Incident, absorbed: Incident) -> None:
+    """Fold ``absorbed`` into ``survivor``: move its alerts, union their services and
+    severity, and close it as "merged" rather than "resolved" since its alerts never
+    cleared, they just belong to the survivor now."""
+    session.execute(
+        update(Alert).where(Alert.incident_id == absorbed.id).values(incident_id=survivor.id)
+    )
+    new_services = [s for s in absorbed.services if s not in survivor.services]
+    if new_services:
+        survivor.services = [*survivor.services, *new_services]
+    survivor.severity = max_severity(survivor.severity, absorbed.severity)
+    survivor.last_alert_at = max(survivor.last_alert_at, absorbed.last_alert_at)
+    append_event(
+        session,
+        survivor.id,
+        "incident_merged",
+        {"absorbed_incident_id": str(absorbed.id), "absorbed_services": list(absorbed.services)},
+    )
+    append_event(
+        session, absorbed.id, "merged_into_incident", {"survivor_incident_id": str(survivor.id)}
+    )
+    set_status(session, absorbed, "merged", f"merged into incident {survivor.id}")
 
 
 def correlate(session: Session, message: AlertMessage, window: timedelta) -> Outcome:
@@ -75,9 +119,10 @@ def _handle_firing(session: Session, alert: Alert, window: timedelta) -> Outcome
             return Outcome(incident.id, opened=False)
 
     related = neighbours(load_graph(session), alert.service) | {alert.service}
-    incident = find_incident(session, alert.service, related, window)
-    opened = incident is None
-    if incident is None:
+    matches = find_overlapping_incidents(session, alert.service, related, window)
+    opened = not matches
+
+    if not matches:
         incident = Incident(
             id=uuid.uuid4(),
             title=build_title(alert),
@@ -96,6 +141,9 @@ def _handle_firing(session: Session, alert: Alert, window: timedelta) -> Outcome
             {"service": alert.service, "title": incident.title},
         )
     else:
+        incident, *absorbed = matches  # oldest first: the oldest survives any merge
+        for other in absorbed:
+            merge_incident(session, survivor=incident, absorbed=other)
         if alert.service not in incident.services:
             incident.services = [*incident.services, alert.service]
         incident.severity = max_severity(incident.severity, alert.severity)

@@ -8,6 +8,7 @@ const LABELS: Record<IncidentStatus, string> = {
   monitoring: "Monitoring",
   resolved: "Resolved",
   failed: "Failed",
+  merged: "Merged",
 };
 
 export function StatusBadge({ status }: { status: IncidentStatus }) {

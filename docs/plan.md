@@ -754,7 +754,7 @@ Durations assume roughly 12-15 hours per week; adjust as needed.
 |---|---|---|
 | Project name | `oncall-agent` or a final name | `oncall-agent` |
 | Repo location | `/root/saksham/oncall-agent` (own git repo) | Decided: `/root/saksham/oncall-agent` |
-| OpenAI models per node | Small for investigators, stronger for synthesis/critic | Decide in Phase 4 |
+| Models per node | OpenRouter free models locally, Bedrock on AWS (see ADR-0004) | Decided: `meta/muse-ember-1.1:free` for every node, configurable per node |
 | Embeddings | Local CPU (`bge-small`) vs OpenAI | Local |
 | Approval channel | UI only vs UI + Slack | Decided: UI first, Slack added later |
 | Second framework over A2A | Google ADK vs CrewAI vs skip | Decide after Phase 6 |

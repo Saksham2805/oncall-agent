@@ -1,9 +1,17 @@
 [project]
 name = "oncall-agent-service"
 version = "0.1.0"
-description = "Investigation agent (stub until Phase 4) on the AgentCore Runtime HTTP contract"
+description = "LangGraph investigation agent on the AgentCore Runtime HTTP contract"
 requires-python = ">=3.12"
-dependencies = ["fastapi>=0.115", "oncall-common", "uvicorn[standard]>=0.34"]
+dependencies = [
+    "fastapi>=0.115",
+    "fastmcp>=4.2,<5",
+    "httpx>=0.28",
+    "langgraph>=1.3,<2",
+    "langgraph-checkpoint-postgres>=3.2,<4",
+    "oncall-common",
+    "uvicorn[standard]>=0.34",
+]
 
 [tool.uv.sources]
 oncall-common = { workspace = true }

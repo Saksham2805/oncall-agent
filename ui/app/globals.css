@@ -15,6 +15,7 @@
   --monitor-bg: #e6f0ff; --monitor-fg: #224d9c;
   --resolved-bg: #e5f5ec; --resolved-fg: #1b6e40;
   --failed-bg: #ececec; --failed-fg: #474747;
+  --merged-bg: #e8eaf0; --merged-fg: #5a6275;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -26,6 +27,7 @@
     --monitor-bg: #18264a; --monitor-fg: #a9c2ff;
     --resolved-bg: #14301f; --resolved-fg: #8fe0b2;
     --failed-bg: #2a2a2a; --failed-fg: #c4c4c4;
+    --merged-bg: #272b38; --merged-fg: #a9b0c3;
   }
 }
 * { box-sizing: border-box; }
@@ -71,6 +73,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: 
 .badge-monitoring { background: var(--monitor-bg); color: var(--monitor-fg); }
 .badge-resolved { background: var(--resolved-bg); color: var(--resolved-fg); }
 .badge-failed { background: var(--failed-bg); color: var(--failed-fg); }
+.badge-merged { background: var(--merged-bg); color: var(--merged-fg); }
 
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--info); flex: none; }
 .dot-critical { background: var(--critical); }
@@ -101,6 +104,7 @@ section { background: var(--surface); border: 1px solid var(--border); border-ra
 .tl-incident_opened::before, .tl-alert_attached::before { background: var(--critical); }
 .tl-alert_resolved::before, .tl-all_alerts_resolved::before { background: var(--ok); }
 .tl-status_changed::before { background: var(--accent); }
+.tl-incident_merged::before, .tl-merged_into_incident::before { background: var(--merged-fg); }
 .tl-investigation_finished::before { background: var(--warning); }
 
 .alerts { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 8px; }
@@ -110,3 +114,11 @@ section { background: var(--surface); border: 1px solid var(--border); border-ra
 .state { margin-left: auto; font-size: 12px; font-weight: 600; }
 .state-firing { color: var(--critical); }
 .state-resolved { color: var(--ok); }
+
+.report { margin-bottom: 20px; }
+.report p { margin: 6px 0; }
+.report-cause { font-size: 16px; }
+.report-action code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+.tl-hypotheses_ranked::before, .tl-critic_verdict::before { background: var(--accent); }
+.tl-action_proposed::before { background: var(--warning); }
+.tl-investigator_finished::before, .tl-triage_completed::before, .tl-context_loaded::before { background: var(--muted); }

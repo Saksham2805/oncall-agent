@@ -13,7 +13,7 @@ from oncall_chaos.catalog import (
     FlagFault,
 )
 from oncall_chaos.kube import Kubectl, KubectlError
-from oncall_common.changes import build_change_record
+from oncall_common.changes import build_change_record, flag_change_description
 from oncall_common.flags import FLAGD_CONFIGMAP, FLAGD_FILE, set_flag_variant
 
 STATE_CONFIGMAP = "chaos-state"
@@ -65,13 +65,15 @@ def _forget(kube: Kubectl, fault: Fault) -> None:
 FLAG_CHANGE_ACTOR = "feature-flag-console"
 
 
-def _record_flag_change(kube: Kubectl, flag: str, before: str, after: str) -> None:
+def _record_flag_change(
+    kube: Kubectl, flag: str, before: str, after: str, flag_description: str | None
+) -> None:
     kube.apply(
         build_change_record(
             NAMESPACE,
             kind="feature_flag",
             service="flagd",
-            description=f"feature flag {flag} changed: {before} -> {after}",
+            description=flag_change_description(flag, before, after, flag_description),
             actor=FLAG_CHANGE_ACTOR,
             details={"flag": flag, "from": before, "to": after},
         )
@@ -110,7 +112,9 @@ def _inject_flag(kube: Kubectl, fault: Fault, m: FlagFault) -> dict[str, Any]:
     document = _flag_document(kube)
     previous = set_flag_variant(document, m.flag, m.variant)
     _apply_flag_document(kube, document)
-    _record_flag_change(kube, m.flag, previous, m.variant)
+    _record_flag_change(
+        kube, m.flag, previous, m.variant, document["flags"][m.flag].get("description")
+    )
     return {"flag": m.flag, "variant": previous}
 
 
@@ -119,7 +123,13 @@ def _revert_flag(kube: Kubectl, m: FlagFault, original: dict[str, Any]) -> None:
     current = set_flag_variant(document, original["flag"], original["variant"])
     _apply_flag_document(kube, document)
     if current != original["variant"]:
-        _record_flag_change(kube, original["flag"], current, original["variant"])
+        _record_flag_change(
+            kube,
+            original["flag"],
+            current,
+            original["variant"],
+            document["flags"][original["flag"]].get("description"),
+        )
 
 
 # ---------------------------------------------------------------- bad deploy

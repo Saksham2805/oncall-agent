@@ -110,7 +110,7 @@ flowchart LR
   TOOLS --> TEMPO
   TOOLS -->|k8s API, read| APP
   ACT -->|rollback / flag / scale| APP
-  AGENT -.->|LLM calls| LLM["OpenAI<br/>later Bedrock"]
+  AGENT -.->|LLM calls| LLM["OpenRouter (free models)<br/>later Bedrock"]
 
   classDef done fill:#d1fae5,stroke:#059669,color:#064e3b
   classDef todo fill:#fef3c7,stroke:#d97706,color:#78350f
@@ -387,12 +387,25 @@ stateDiagram-v2
   monitoring --> investigating: not recovered (one retry)
   monitoring --> resolved: alerts cleared and metrics at baseline
   open --> resolved: all alerts resolved before investigation
+  open --> merged: a later alert bridges this incident and an older one
+  investigating --> merged: a later alert bridges this incident and an older one
   resolved --> [*]
   failed --> [*]
+  merged --> [*]
 ```
 
 New alerts for an incident that is already being investigated are appended to its timeline and
 picked up on the agent's next context refresh; they do not start a second run.
+
+**Merging.** The correlator only ever groups a new alert with services already one call away.
+A fault whose blast radius spans more hops than that can open two incidents before the
+alert from the service in between arrives — that alert is one hop from both, which is how the
+correlator notices they are the same fault. The newer incident is merged into the older:
+its alerts move to the survivor and it closes as `merged`, a status distinct from `resolved`
+(nothing cleared; the record just moved). Live-verified 2026-12-10 on F13 (pod kills): a
+3-hop cascade (`frontend-proxy → frontend → checkout → cart`) opened two incidents because
+`frontend-proxy`'s alert arrived before `frontend`'s own did; once `frontend`'s alert came in,
+it merged the `frontend-proxy` incident into the cart incident.
 
 ---
 

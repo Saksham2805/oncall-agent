@@ -43,12 +43,16 @@ spec:
           ports: [{containerPort: 8080, name: http}]
           env:
             - {name: ONCALL_SERVICE_NAME, value: agent}
+            - {name: ONCALL_MODE, value: "${AGENT_MODE}"}
+            - {name: ONCALL_LLM_PROVIDER, value: "${LLM_PROVIDER}"}
             - {name: ONCALL_LOG_JSON, value: "true"}
             - name: ONCALL_DATABASE_URL
               valueFrom: {secretKeyRef: {name: oncall-db, key: url}}
             - {name: ONCALL_QUEUE_ENDPOINT, value: "http://elasticmq.${APP_NAMESPACE}.svc:9324"}
             - {name: ONCALL_GATEWAY_URL, value: "http://gateway.${APP_NAMESPACE}.svc:8080/mcp"}
             - {name: ONCALL_GATEWAY_TOKEN_FILE, value: /var/run/secrets/oncall/gateway-token}
+          envFrom:
+            - secretRef: {name: oncall-openrouter, optional: true}  # ONCALL_OPENROUTER_API_KEY
           readinessProbe:
             httpGet: {path: /ping, port: http}
             periodSeconds: 5
@@ -59,7 +63,7 @@ spec:
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           resources:
             requests: {cpu: 50m, memory: 96Mi}
-            limits: {memory: 256Mi}
+            limits: {memory: 512Mi}
           volumeMounts:
             - {name: tmp, mountPath: /tmp}
             - {name: gateway-token, mountPath: /var/run/secrets/oncall, readOnly: true}

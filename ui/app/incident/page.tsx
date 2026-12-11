@@ -60,6 +60,8 @@ function IncidentView({ id }: { id: string }) {
         <div><dt>Alerts firing</dt><dd>{detail.alerts_firing} of {detail.alerts_total}</dd></div>
       </dl>
 
+      <InvestigationCard events={detail.events} />
+
       <div className="columns">
         <section>
           <h2>Timeline</h2>
@@ -95,10 +97,56 @@ function IncidentView({ id }: { id: string }) {
               </li>
             ))}
           </ul>
-          <p className="muted small">Investigation details, hypotheses and approval arrive with the agent (Phases 4–5).</p>
         </section>
       </div>
     </>
+  );
+}
+
+type Report = {
+  complete?: boolean;
+  halted?: string[];
+  root_cause_service?: string | null;
+  category?: string | null;
+  confidence?: number | null;
+  summary?: string;
+  alternatives?: string[];
+  proposal?: { status?: string; action?: string; arguments?: Record<string, unknown>; rationale?: string; reason?: string } | null;
+  evidence_count?: number;
+  spend?: { llm_calls?: number; tool_calls?: number; cost_usd?: number };
+};
+
+/** The latest investigation result, from its investigation_finished event. */
+function InvestigationCard({ events }: { events: TimelineEvent[] }) {
+  const last = [...events].reverse().find((e) => e.type === "investigation_finished");
+  if (!last) return null;
+  const r = last.payload as Report;
+  const proposal = r.proposal;
+  return (
+    <section className="report">
+      <h2>Investigation {r.complete === false ? "(partial)" : ""}</h2>
+      {r.root_cause_service ? (
+        <p className="report-cause">
+          <strong>{r.root_cause_service}</strong>
+          <span className="muted"> · {r.category?.replaceAll("_", " ")} · {Math.round((r.confidence ?? 0) * 100)}% confidence</span>
+        </p>
+      ) : null}
+      <p>{r.summary}</p>
+      {r.alternatives && r.alternatives.length > 0 && (
+        <p className="muted small">Alternatives considered: {r.alternatives.join("; ")}</p>
+      )}
+      {proposal && (
+        <p className="report-action">
+          {proposal.status === "proposed"
+            ? <>Proposed fix: <code>{proposal.action}</code> <code>{JSON.stringify(proposal.arguments)}</code> <span className="muted">(awaiting approval, Phase 5)</span></>
+            : <>No action proposed{proposal.reason ? `: ${proposal.reason}` : ""}</>}
+        </p>
+      )}
+      {r.halted && r.halted.length > 0 && <p className="error small">Stopped early: {r.halted.join("; ")}</p>}
+      <p className="muted small">
+        {r.evidence_count ?? 0} verified evidence · {r.spend?.llm_calls ?? 0} model calls · {r.spend?.tool_calls ?? 0} tool calls · ${(r.spend?.cost_usd ?? 0).toFixed(4)}
+      </p>
+    </section>
   );
 }
 

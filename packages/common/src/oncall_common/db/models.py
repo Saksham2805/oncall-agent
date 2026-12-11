@@ -30,8 +30,15 @@ INCIDENT_STATUSES = (
     "monitoring",
     "resolved",
     "failed",
+    "merged",
 )
-CLOSED_STATUSES = ("resolved", "failed")
+# "merged" is closed like "resolved"/"failed" (excluded from active queries, never a
+# correlation target) but distinct from both: nothing cleared and nothing failed, the
+# incident's alerts just belong to another incident now.
+CLOSED_STATUSES = ("resolved", "failed", "merged")
+# A completed investigation worth citing as a past incident. Narrower than CLOSED_STATUSES:
+# a merged incident has no investigation of its own worth showing; the survivor does.
+OUTCOME_STATUSES = ("resolved", "failed")
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 
 

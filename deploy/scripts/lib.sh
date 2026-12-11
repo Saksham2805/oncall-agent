@@ -153,12 +153,12 @@ ensure_approval_key() {
 
 # Variables a product manifest may use; nothing else is substituted.
 # shellcheck disable=SC2016
-APP_MANIFEST_VARS='${ONCALL_IMAGE} ${APP_NAMESPACE} ${TARGET_NAMESPACE}'
+APP_MANIFEST_VARS='${ONCALL_IMAGE} ${APP_NAMESPACE} ${TARGET_NAMESPACE} ${AGENT_MODE} ${LLM_PROVIDER}'
 
 # apply_app_manifest <file>: substitute only the variables above, then apply.
 apply_app_manifest() {
   resolve_app_image
-  export APP_NAMESPACE TARGET_NAMESPACE
+  export APP_NAMESPACE TARGET_NAMESPACE AGENT_MODE="${AGENT_MODE:-stub}" LLM_PROVIDER="${LLM_PROVIDER:-openrouter}"
   envsubst "$APP_MANIFEST_VARS" <"$1" | kc apply -f -
 }
 

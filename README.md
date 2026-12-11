@@ -12,7 +12,7 @@ Accuracy is measured with a fault-injection benchmark: every injected fault has 
 > - [docs/adr/](docs/adr/): decision records
 
 ## Stack
-LangGraph · OpenAI · MCP · Cedar · Postgres + pgvector · SQS-compatible queues · OpenTelemetry · OpenTelemetry Demo on kind · Chaos Mesh · FastAPI · Next.js. AWS target: Bedrock + AgentCore.
+LangGraph · OpenRouter · MCP · Cedar · Postgres + pgvector · SQS-compatible queues · OpenTelemetry · OpenTelemetry Demo on kind · Chaos Mesh · FastAPI · Next.js. AWS target: Bedrock + AgentCore.
 
 ## Development
 

@@ -89,10 +89,12 @@ def render(path: Path) -> list[dict]:
         "ONCALL_IMAGE": "example/app:abc",
         "APP_NAMESPACE": "oncall-system",
         "TARGET_NAMESPACE": "otel-demo",
+        "AGENT_MODE": "langgraph",
+        "LLM_PROVIDER": "openrouter",
         "ELASTICMQ_CONFIG_HASH": "0" * 16,
     }
     out = subprocess.run(
-        ["envsubst", "${ONCALL_IMAGE} ${APP_NAMESPACE} ${TARGET_NAMESPACE} ${ELASTICMQ_CONFIG_HASH}"],  # noqa: S607
+        ["envsubst", "${ONCALL_IMAGE} ${APP_NAMESPACE} ${TARGET_NAMESPACE} ${AGENT_MODE} ${LLM_PROVIDER} ${ELASTICMQ_CONFIG_HASH}"],  # noqa: S607
         input=path.read_text(), capture_output=True, text=True, check=True, env=env,
     ).stdout  # fmt: skip
     assert "${" not in out, f"unsubstituted variable in {path}"

@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from oncall_common.db.models import OUTCOME_STATUSES
 from oncall_tools.analysis import require_name
 from oncall_tools.deps import Deps
 
@@ -57,11 +58,15 @@ def search_similar_incidents(deps: Deps, service: str, limit: int = 5) -> dict[s
                 """
                 SELECT id, title, services, status, opened_at, resolved_at
                 FROM incidents
-                WHERE :service = ANY(services) AND status IN ('resolved', 'failed')
+                WHERE :service = ANY(services) AND status = ANY(:closed_statuses)
                 ORDER BY opened_at DESC LIMIT :limit
                 """
             ),
-            {"service": service, "limit": max(1, min(limit, 10))},
+            {
+                "service": service,
+                "limit": max(1, min(limit, 10)),
+                "closed_statuses": list(OUTCOME_STATUSES),
+            },
         ).all()
     return {
         "service": service,

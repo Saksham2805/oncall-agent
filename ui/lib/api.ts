@@ -7,7 +7,8 @@ export type IncidentStatus =
   | "mitigating"
   | "monitoring"
   | "resolved"
-  | "failed";
+  | "failed"
+  | "merged";
 
 export interface IncidentSummary {
   id: string;
