@@ -26,11 +26,11 @@ def list_recent_changes(
         for r in revisions:
             kind, details = describe_template_change(previous, r["facts"])
             previous = r["facts"]
-            if kind == "initial" or _epoch(r["created"]) < cutoff:
+            if kind == "initial" or _epoch(r["rolled_out"]) < cutoff:
                 continue
             changes.append(
                 {
-                    "ts": r["created"],
+                    "ts": r["rolled_out"],
                     "kind": kind,
                     "service": deployment,
                     "description": f"{deployment} revision {r['revision']}: " + "; ".join(details),

@@ -70,7 +70,23 @@ that contradict it. root_cause_service is the service whose own behavior is faul
 configuration or deployment system (a feature-flag service, a deploy tool) is the mechanism \
 of a change, not the root-cause service: name the service the change affects, and put the \
 change itself in the statement. Include at least one \
-alternative explanation unless the evidence rules all alternatives out. Do not call tools."""
+alternative explanation unless the evidence rules all alternatives out. Do not call tools.
+
+Categories (pick the one that names the cause, not the symptom):
+- bad_deploy: a new deployment revision shipped the fault (image, environment variables, \
+arguments, resources); rolling back that revision fixes it. An environment variable changed \
+in a rollout is a bad_deploy, not a config_or_flag_change.
+- config_or_flag_change: configuration changed at runtime without a new deployment revision \
+(a feature flag, a config map read live); reverting that setting fixes it.
+- dependency_failure: the service is fine but something it calls fails or is unreachable, \
+with no change to the service itself.
+- resource_exhaustion: CPU, memory, connections or disk ran out (throttling, OOM kills).
+- crashloop: the service's containers keep crashing or being killed and restarting.
+- network_degradation: latency, packet loss or DNS failures on the network path, with no \
+bad configuration behind them.
+- traffic_spike: more load than the service can handle.
+- queue_backlog: a queue or stream consumer falls behind.
+- unknown: the evidence does not support any of the above."""
 )
 
 CRITIC = (

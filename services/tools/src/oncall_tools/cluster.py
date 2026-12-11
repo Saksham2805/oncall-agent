@@ -1,5 +1,6 @@
 """Kubernetes tools (read-only): workload state, warning events, rollout history, resource use."""
 
+import re
 from datetime import UTC, datetime
 from typing import Any
 
@@ -120,9 +121,42 @@ def get_events(
 # ---------------------------------------------------------------- rollout history
 
 
+_SCALED_UP_FROM_ZERO = re.compile(r"^Scaled up replica set (\S+) (?:from 0 )?to [1-9]")
+
+
+def _rollout_times(deps: Deps) -> dict[str, str]:
+    """ReplicaSet name -> the last time it went live (scaled up from zero).
+
+    A deployment that returns to an earlier pod template (a rollback, or re-applying an old
+    config) reuses that template's ReplicaSet, which keeps its original creation time. Only
+    the deployment controller's event says when it went live again; repeats of the same
+    event are merged, so its last timestamp is the latest rollout. Events expire (an hour by
+    default), after which the creation time is all there is.
+    """
+    items = deps.kube.get(
+        f"/api/v1/namespaces/{deps.namespace}/events",
+        params={"fieldSelector": "reason=ScalingReplicaSet"},
+    )["items"]
+    times: dict[str, str] = {}
+    for e in items:
+        match = _SCALED_UP_FROM_ZERO.match(e.get("message") or "")
+        seen = e.get("lastTimestamp") or e.get("eventTime")
+        if not match or not seen:
+            continue
+        name = match.group(1)
+        if name not in times or (_ts(seen) or 0) > (_ts(times[name]) or 0):
+            times[name] = seen
+    return times
+
+
 def _revisions(deps: Deps, deployment: str | None = None) -> dict[str, list[dict[str, Any]]]:
-    """ReplicaSets grouped by owning deployment, oldest revision first."""
+    """ReplicaSets grouped by owning deployment, oldest revision first.
+
+    `rolled_out` is when the revision last went live; `created` can be much older when an
+    earlier ReplicaSet was reused.
+    """
     items = deps.kube.get(f"/apis/apps/v1/namespaces/{deps.namespace}/replicasets")["items"]
+    live = _rollout_times(deps)
     grouped: dict[str, list[dict[str, Any]]] = {}
     for rs in items:
         owners = [
@@ -133,10 +167,15 @@ def _revisions(deps: Deps, deployment: str | None = None) -> dict[str, list[dict
         if not owners or (deployment and owners[0] != deployment):
             continue
         revision = int(rs["metadata"].get("annotations", {}).get(REVISION, "0"))
+        created = rs["metadata"]["creationTimestamp"]
+        went_live = live.get(rs["metadata"].get("name", ""))
         grouped.setdefault(owners[0], []).append(
             {
                 "revision": revision,
-                "created": rs["metadata"]["creationTimestamp"],
+                "created": created,
+                "rolled_out": went_live
+                if went_live and (_ts(went_live) or 0) > (_ts(created) or 0)
+                else created,
                 "replicas": rs.get("status", {}).get("replicas", 0),
                 "facts": summarize_template(rs["spec"]["template"]),
                 "change_cause": rs["metadata"]
@@ -158,7 +197,7 @@ def get_rollout_history(deps: Deps, deployment: str) -> dict[str, Any]:
         history.append(
             {
                 "revision": r["revision"],
-                "created": r["created"],
+                "rolled_out": r["rolled_out"],
                 "active": r["replicas"] > 0,
                 "kind": kind,
                 "changes": changes,

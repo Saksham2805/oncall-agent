@@ -128,6 +128,7 @@ def replicaset(
 ) -> dict:
     return {
         "metadata": {
+            "name": f"{deployment}-{revision}",
             "ownerReferences": [{"kind": "Deployment", "name": deployment}],
             "annotations": {"deployment.kubernetes.io/revision": str(revision)},
             "creationTimestamp": created,
@@ -139,7 +140,11 @@ def replicaset(
     }  # fmt: skip
 
 
-def kube_with_history() -> FakeKube:
+def scaled(name: str, message: str, last: str) -> dict:
+    return {"reason": "ScalingReplicaSet", "message": message.format(name), "lastTimestamp": last}
+
+
+def kube_with_history(events: list[dict] | None = None) -> FakeKube:
     flag_change = build_change_record(
         "otel-demo", "feature_flag", "flagd", "feature flag paymentFailure changed: off -> 50%",
         "feature-flag-console", {"flag": "paymentFailure"},
@@ -164,6 +169,7 @@ def kube_with_history() -> FakeKube:
                 ]
             },
             "/api/v1/namespaces/otel-demo/configmaps": {"items": [flag_change]},
+            "/api/v1/namespaces/otel-demo/events": {"items": events or []},
         }
     )
 
@@ -184,3 +190,30 @@ def test_recent_changes_merge_rollouts_and_flag_records_newest_first() -> None:
     assert out["changes"][1]["service"] == "checkout"
     # The initial revision (yesterday) is outside the window and never counts as a change.
     assert len(out["changes"]) == 2
+
+
+def test_a_reused_replicaset_is_dated_by_its_latest_rollout_not_its_creation() -> None:
+    """Re-applying a config the deployment ran before (here: the bad PAYMENT_ADDR from two
+    days ago) reuses that ReplicaSet under a new revision number. Its creation time is old;
+    the scale-up event says it went live a few minutes ago."""
+    kube = kube_with_history(
+        events=[
+            scaled("checkout-2", "Scaled up replica set {} from 0 to 1", "2026-12-10T08:58:00Z"),
+            scaled("checkout-2", "Scaled down replica set {} from 1 to 0", "2026-12-10T08:59:00Z"),
+            scaled("checkout-2", "Scaled up replica set {} from 1 to 3", "2026-12-10T08:59:30Z"),
+        ]
+    )
+    rs = kube.routes["/apis/apps/v1/namespaces/otel-demo/replicasets"]["items"]
+    rs[1]["metadata"]["creationTimestamp"] = "2026-12-08T10:00:00Z"  # first used two days ago
+
+    out = changes.list_recent_changes(deps(kube=kube), 60)
+    deploys = [c for c in out["changes"] if c["kind"] == "deploy"]
+    assert [(c["ts"], c["description"]) for c in deploys] == [
+        (
+            "2026-12-10T08:58:00Z",  # the scale-down and the 1 -> 3 scale-up are not rollouts
+            "checkout revision 2: env checkout.PAYMENT_ADDR: 'payment:8080' -> 'invalid:0'",
+        )
+    ]
+    history = cluster.get_rollout_history(deps(kube=kube), "checkout")["revisions"]
+    assert history[1]["rolled_out"] == "2026-12-10T08:58:00Z"
+    assert "created" not in history[1]  # the old creation date misled the agent
