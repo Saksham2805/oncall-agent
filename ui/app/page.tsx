@@ -70,6 +70,7 @@ export default function IncidentsPage() {
       )}
 
       {incidents && incidents.length > 0 && (
+        <div className="table-wrap">
         <table className="table">
           <thead>
             <tr>
@@ -96,6 +97,7 @@ export default function IncidentsPage() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
     </>
   );
