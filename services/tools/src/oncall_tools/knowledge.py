@@ -1,5 +1,5 @@
-"""Runbooks (Postgres full-text search) and past incidents. Phase 5 adds embeddings and
-postmortem summaries; the tool interface stays the same."""
+"""Runbooks and past incidents, both via Postgres full-text search on `documents`. Real
+embeddings/ANN search are a later fast-follow; the tool interface would stay the same."""
 
 import re
 from typing import Any
@@ -56,10 +56,12 @@ def search_similar_incidents(deps: Deps, service: str, limit: int = 5) -> dict[s
         rows = session.execute(
             text(
                 """
-                SELECT id, title, services, status, opened_at, resolved_at
-                FROM incidents
-                WHERE :service = ANY(services) AND status = ANY(:closed_statuses)
-                ORDER BY opened_at DESC LIMIT :limit
+                SELECT i.id, i.title, i.services, i.status, i.opened_at, i.resolved_at, d.body
+                FROM incidents i
+                LEFT JOIN documents d
+                    ON d.kind = 'postmortem' AND d.slug = 'incident-' || i.id
+                WHERE :service = ANY(i.services) AND i.status = ANY(:closed_statuses)
+                ORDER BY i.opened_at DESC LIMIT :limit
                 """
             ),
             {
@@ -80,8 +82,8 @@ def search_similar_incidents(deps: Deps, service: str, limit: int = 5) -> dict[s
                 "duration_minutes": round((r.resolved_at - r.opened_at).total_seconds() / 60, 1)
                 if r.resolved_at
                 else None,
+                "postmortem_excerpt": r.body[:500] if r.body else None,
             }
             for r in rows
         ],
-        "note": "postmortem summaries are added in a later phase",
     }

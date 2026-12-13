@@ -318,6 +318,41 @@ def test_merged_incidents_are_excluded_from_active_lists_and_similar_incident_se
         )  # the merged incident itself is not a useful "past incident"
 
 
+def test_similar_incidents_include_a_postmortem_excerpt(factory: sessionmaker[Session]) -> None:
+    import uuid
+
+    from oncall_common.db.models import Document
+    from oncall_common.db.session import transaction
+    from oncall_tools.deps import Deps
+    from oncall_tools.knowledge import search_similar_incidents
+
+    with transaction(factory) as session:
+        incident = Incident(
+            id=uuid.uuid4(), title="payment errors", status="resolved", severity="critical",
+            services=["payment"], thread_id=uuid.uuid4(), resolved_at=datetime.now(UTC),
+        )  # fmt: skip
+        session.add(incident)
+        session.flush()
+        session.add(
+            Document(
+                kind="postmortem",
+                slug=f"incident-{incident.id}",
+                title="Postmortem",
+                services=["payment"],
+                body="Root cause: flag reverted. Prevent: add a canary check.",
+            )
+        )
+        incident_id = incident.id
+
+    unused = cast(Any, None)
+    deps = Deps(
+        prom=unused, loki=unused, tempo=unused, kube=unused, sessions=factory, namespace="otel-demo"
+    )  # fmt: skip
+    result = search_similar_incidents(deps, "payment")
+    match = next(i for i in result["incidents"] if i["id"] == str(incident_id))
+    assert match["postmortem_excerpt"].startswith("Root cause: flag reverted")
+
+
 def test_the_agent_is_told_to_stop_when_alerts_resolve_or_the_incident_is_merged(
     ingest: TestClient, factory: sessionmaker[Session], queue: SqsQueueClient, h: SimpleNamespace
 ) -> None:
