@@ -38,15 +38,23 @@ COPY services services
 COPY chaos chaos
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev --all-packages --no-editable
+# The embedding model for semantic search ships in the image: no download at runtime.
+ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
+RUN /app/.venv/bin/python -c "from fastembed import TextEmbedding; \
+TextEmbedding('${EMBEDDING_MODEL}', cache_dir='/app/models')" \
+    && chmod -R a+rX /app/models
 
 # --- Runtime ---------------------------------------------------------------------------------
 FROM python:3.12-slim
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 COPY --from=python-build /app/.venv /app/.venv
+COPY --from=python-build /app/models /app/models
 COPY --from=ui /ui/out /app/ui
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    ONCALL_UI_DIR=/app/ui
+    ONCALL_UI_DIR=/app/ui \
+    ONCALL_EMBEDDING_CACHE_DIR=/app/models \
+    HF_HUB_OFFLINE=1
 WORKDIR /app
 USER 10001
 EXPOSE 8080
