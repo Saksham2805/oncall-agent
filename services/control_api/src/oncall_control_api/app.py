@@ -15,7 +15,15 @@ from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from oncall_common import DataPlaneSettings, configure_logging, configure_telemetry
-from oncall_common.db.session import build_engine, build_session_factory, ping
+from oncall_common.db.session import build_engine, build_session_factory, ping, transaction
+from oncall_common.queue import SqsQueueClient
+from oncall_common.schemas import dump
+from oncall_control_api.decisions import (
+    DecisionConflictError,
+    DecisionRequest,
+    IncidentNotFoundError,
+    record_decision,
+)
 from oncall_control_api.live import Broadcaster, build_dsn, format_sse, next_message
 from oncall_control_api.views import (
     IncidentDetail,
@@ -33,6 +41,7 @@ class ControlApiSettings(DataPlaneSettings):
     service_name: str = "control-api"
     ui_dir: Path | None = Field(default=None, description="Static UI export to serve at /")
     sse_heartbeat_s: float = 15.0
+    approval_secret: str | None = None
 
 
 def create_app(settings: ControlApiSettings | None = None) -> FastAPI:
@@ -41,6 +50,7 @@ def create_app(settings: ControlApiSettings | None = None) -> FastAPI:
     configure_telemetry(settings)
     engine = build_engine(settings.database_url)
     factory = build_session_factory(engine)
+    queue = SqsQueueClient(settings.queue_endpoint, settings.queue_region)
     broadcaster = Broadcaster(build_dsn(settings.database_url))
 
     @contextlib.asynccontextmanager
@@ -74,6 +84,26 @@ def create_app(settings: ControlApiSettings | None = None) -> FastAPI:
         if detail is None:
             raise HTTPException(404, "incident not found")
         return detail
+
+    @app.post("/api/incidents/{incident_id}/decision", status_code=202)
+    async def post_decision(incident_id: uuid.UUID, decision: DecisionRequest) -> dict[str, str]:
+        def run():
+            with transaction(factory) as session:
+                return record_decision(session, incident_id, decision, settings.approval_secret)
+
+        try:
+            task = await run_in_threadpool(run)
+        except IncidentNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except DecisionConflictError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        queue.send(
+            settings.agent_tasks_queue,
+            dump(task),
+            group_id=str(incident_id),
+            dedup_id=task.dedup_id(),
+        )
+        return {"status": "accepted"}
 
     @app.get("/api/incidents/{incident_id}/stream")
     async def stream_incident(

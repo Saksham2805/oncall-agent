@@ -34,6 +34,8 @@ spec:
             - {name: ONCALL_LOG_JSON, value: "true"}
             - name: ONCALL_DATABASE_URL
               valueFrom: {secretKeyRef: {name: oncall-db, key: url}}
+            - name: ONCALL_APPROVAL_SECRET
+              valueFrom: {secretKeyRef: {name: oncall-approval-key, key: key}}
             - {name: ONCALL_QUEUE_ENDPOINT, value: "http://elasticmq.${APP_NAMESPACE}.svc:9324"}
           readinessProbe:
             httpGet: {path: /readyz, port: http}
