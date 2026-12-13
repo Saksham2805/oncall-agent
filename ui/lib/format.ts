@@ -72,6 +72,22 @@ export function describeEvent(event: TimelineEvent): { title: string; detail?: s
       return p.status === "proposed"
         ? { title: `Proposed: ${str(p.action)}`, detail: `${JSON.stringify(p.arguments)} · ${str(p.rationale)}` }
         : { title: "No action proposed", detail: str(p.reason) || str(p.rationale) || undefined };
+    case "decision_recorded":
+      return { title: `Decision: ${str(p.action)} by ${str(p.actor)}`, detail: str(p.reason) || str(p.question) || undefined };
+    case "action_executed":
+      return { title: `Executed: ${str(p.action)}`, detail: `${JSON.stringify(p.arguments)}${p.approved_by ? ` · approved by ${str(p.approved_by)}` : ""}` };
+    case "action_execution_failed":
+      return { title: `Execution failed: ${str(p.action)}`, detail: str(p.error) || undefined };
+    case "verify_completed": {
+      const ratios = p.error_ratios && typeof p.error_ratios === "object" ? Object.entries(p.error_ratios as Record<string, unknown>) : [];
+      const measured = ratios.map(([s, r]) => `${s} ${r == null ? "no traffic" : `${(Number(r) * 100).toFixed(1)}%`}`).join(", ");
+      return {
+        title: p.recovered ? "Verified: recovered" : p.retry ? "Verified: not recovered, retrying" : "Verified: not recovered",
+        detail: [`alerts firing: ${String(p.alerts_firing)}`, measured && `error ratio: ${measured}`, str(p.reason)].filter(Boolean).join(" · "),
+      };
+    }
+    case "postmortem_written":
+      return { title: "Postmortem written", detail: str(p.summary) || undefined };
     case "investigation_finished":
       return {
         title: p.complete === false ? "Investigation finished (partial)" : "Investigation finished",

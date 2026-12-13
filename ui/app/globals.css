@@ -120,5 +120,24 @@ section { background: var(--surface); border: 1px solid var(--border); border-ra
 .report-cause { font-size: 16px; }
 .report-action code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 .tl-hypotheses_ranked::before, .tl-critic_verdict::before { background: var(--accent); }
-.tl-action_proposed::before { background: var(--warning); }
+.tl-action_proposed::before, .tl-decision_recorded::before { background: var(--warning); }
+.tl-action_executed::before, .tl-verify_completed::before, .tl-postmortem_written::before { background: var(--ok); }
+.tl-action_execution_failed::before { background: var(--critical); }
 .tl-investigator_finished::before, .tl-triage_completed::before, .tl-context_loaded::before { background: var(--muted); }
+
+.postmortem { margin-top: 10px; padding: 10px 12px; background: var(--bg); border-radius: 8px; }
+.postmortem h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 6px; }
+
+.decision-form { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; max-width: 420px; }
+.decision-input {
+  font: inherit; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text);
+}
+textarea.decision-input { resize: vertical; min-height: 54px; }
+.decision-actions { display: flex; gap: 8px; }
+.decision-actions button {
+  font: inherit; padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface); color: var(--text); cursor: pointer;
+}
+.decision-actions button:first-child { background: var(--accent); color: #fff; border-color: var(--accent); }
+.decision-actions button:disabled { opacity: 0.6; cursor: default; }

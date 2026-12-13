@@ -60,3 +60,22 @@ export const fetchIncidents = (status?: string) =>
 
 export const fetchIncident = (id: string) =>
   getJson<IncidentDetail>(`/api/incidents/${encodeURIComponent(id)}`);
+
+export interface DecisionRequest {
+  action: "approve" | "reject" | "ask";
+  actor: string;
+  reason?: string;
+  question?: string;
+}
+
+export async function postDecision(id: string, body: DecisionRequest): Promise<void> {
+  const response = await fetch(`/api/incidents/${encodeURIComponent(id)}/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => null);
+    throw new Error((detail && typeof detail === "object" && "detail" in detail && String(detail.detail)) || `${response.status} ${response.statusText}`);
+  }
+}

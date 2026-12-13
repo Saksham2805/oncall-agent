@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { ConnectionPill, SeverityDot, StatusBadge } from "@/components/StatusBadge";
-import { fetchIncident, type IncidentDetail, type IncidentSummary, type TimelineEvent } from "@/lib/api";
+import { fetchIncident, postDecision, type IncidentDetail, type IncidentStatus, type IncidentSummary, type TimelineEvent } from "@/lib/api";
 import { describeEvent, formatDuration, formatTime } from "@/lib/format";
 import { useEventSource } from "@/lib/useEventSource";
 
@@ -60,7 +60,7 @@ function IncidentView({ id }: { id: string }) {
         <div><dt>Alerts firing</dt><dd>{detail.alerts_firing} of {detail.alerts_total}</dd></div>
       </dl>
 
-      <InvestigationCard events={detail.events} />
+      <InvestigationCard events={detail.events} status={detail.status} incidentId={id} />
 
       <div className="columns">
         <section>
@@ -103,6 +103,21 @@ function IncidentView({ id }: { id: string }) {
   );
 }
 
+type Proposal = {
+  status?: string;
+  action?: string;
+  arguments?: Record<string, unknown>;
+  rationale?: string;
+  reason?: string;
+};
+
+type Postmortem = {
+  summary?: string;
+  root_cause?: string;
+  what_fixed_it?: string;
+  prevent?: string;
+};
+
 type Report = {
   complete?: boolean;
   halted?: string[];
@@ -111,16 +126,110 @@ type Report = {
   confidence?: number | null;
   summary?: string;
   alternatives?: string[];
-  proposal?: { status?: string; action?: string; arguments?: Record<string, unknown>; rationale?: string; reason?: string } | null;
+  proposal?: Proposal | null;
+  action_outcome?: string;
+  postmortem?: Postmortem | null;
   evidence_count?: number;
   spend?: { llm_calls?: number; tool_calls?: number; cost_usd?: number };
 };
 
-/** The latest investigation result, from its investigation_finished event. */
-function InvestigationCard({ events }: { events: TimelineEvent[] }) {
-  const last = [...events].reverse().find((e) => e.type === "investigation_finished");
-  if (!last) return null;
-  const r = last.payload as Report;
+function describeProposal(proposal: Proposal, outcome?: string): React.ReactNode {
+  const call = <><code>{proposal.action}</code> <code>{JSON.stringify(proposal.arguments)}</code></>;
+  switch (proposal.status) {
+    case "proposed":
+      return <>Proposed fix: {call}</>;
+    case "executed":
+      return <>Executed: {call} — {outcome === "resolved" ? "resolved the incident" : "did not resolve the incident"}</>;
+    case "rejected":
+      return <>Rejected{proposal.reason ? `: ${proposal.reason}` : ""}</>;
+    case "execution_failed":
+      return <>Execution failed: {call}</>;
+    case "skipped":
+      return <>Skipped{proposal.reason ? `: ${proposal.reason}` : ""}</>;
+    default:
+      return <>No action proposed{proposal.reason ? `: ${proposal.reason}` : ""}</>;
+  }
+}
+
+function DecisionPanel({ incidentId, proposal }: { incidentId: string; proposal: Proposal }) {
+  const [actor, setActor] = useState("");
+  const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState<"approve" | "reject" | "ask" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function decide(action: "approve" | "reject" | "ask") {
+    if (!actor.trim()) {
+      setError("Enter your name first.");
+      return;
+    }
+    if (action === "ask" && !note.trim()) {
+      setError("Enter a question.");
+      return;
+    }
+    setSubmitting(action);
+    setError(null);
+    try {
+      await postDecision(incidentId, {
+        action,
+        actor: actor.trim(),
+        reason: action === "reject" ? note.trim() || undefined : undefined,
+        question: action === "ask" ? note.trim() : undefined,
+      });
+      // The SSE stream delivers the resulting status and timeline changes; nothing else to do.
+    } catch (e) {
+      setError(String(e));
+      setSubmitting(null);
+    }
+  }
+
+  return (
+    <div className="decision">
+      <p className="report-action">Proposed fix: <code>{proposal.action}</code> <code>{JSON.stringify(proposal.arguments)}</code></p>
+      {proposal.rationale && <p className="muted small">{proposal.rationale}</p>}
+      <div className="decision-form">
+        <input
+          className="decision-input"
+          placeholder="Your name"
+          value={actor}
+          onChange={(e) => setActor(e.target.value)}
+          disabled={submitting !== null}
+        />
+        <textarea
+          className="decision-input"
+          placeholder="Reason (reject) or question (ask) — optional for reject"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          disabled={submitting !== null}
+        />
+      </div>
+      <div className="decision-actions">
+        <button onClick={() => decide("approve")} disabled={submitting !== null}>{submitting === "approve" ? "Approving…" : "Approve"}</button>
+        <button onClick={() => decide("reject")} disabled={submitting !== null}>{submitting === "reject" ? "Rejecting…" : "Reject"}</button>
+        <button onClick={() => decide("ask")} disabled={submitting !== null}>{submitting === "ask" ? "Asking…" : "Ask a question"}</button>
+      </div>
+      {error && <p className="error small">{error}</p>}
+    </div>
+  );
+}
+
+/** The latest investigation result, or, while paused, the proposal awaiting a decision. */
+function InvestigationCard({ events, status, incidentId }: { events: TimelineEvent[]; status: IncidentStatus; incidentId: string }) {
+  const finished = [...events].reverse().find((e) => e.type === "investigation_finished");
+  const proposed = [...events].reverse().find((e) => e.type === "action_proposed");
+  const pending = status === "awaiting_approval" ? (proposed?.payload as Proposal | undefined) : undefined;
+
+  if (!finished && !pending) return null;
+
+  if (pending) {
+    return (
+      <section className="report">
+        <h2>Investigation</h2>
+        <DecisionPanel incidentId={incidentId} proposal={pending} />
+      </section>
+    );
+  }
+
+  const r = finished!.payload as Report;
   const proposal = r.proposal;
   return (
     <section className="report">
@@ -135,12 +244,15 @@ function InvestigationCard({ events }: { events: TimelineEvent[] }) {
       {r.alternatives && r.alternatives.length > 0 && (
         <p className="muted small">Alternatives considered: {r.alternatives.join("; ")}</p>
       )}
-      {proposal && (
-        <p className="report-action">
-          {proposal.status === "proposed"
-            ? <>Proposed fix: <code>{proposal.action}</code> <code>{JSON.stringify(proposal.arguments)}</code> <span className="muted">(awaiting approval, Phase 5)</span></>
-            : <>No action proposed{proposal.reason ? `: ${proposal.reason}` : ""}</>}
-        </p>
+      {proposal && <p className="report-action">{describeProposal(proposal, r.action_outcome)}</p>}
+      {r.postmortem && (
+        <div className="postmortem">
+          <h3>Postmortem</h3>
+          <p>{r.postmortem.summary}</p>
+          <p className="muted small">Root cause: {r.postmortem.root_cause}</p>
+          <p className="muted small">What fixed it: {r.postmortem.what_fixed_it}</p>
+          <p className="muted small">To prevent a recurrence: {r.postmortem.prevent}</p>
+        </div>
       )}
       {r.halted && r.halted.length > 0 && <p className="error small">Stopped early: {r.halted.join("; ")}</p>}
       <p className="muted small">
