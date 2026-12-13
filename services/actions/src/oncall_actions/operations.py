@@ -6,7 +6,9 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Protocol
+
+import httpx
 
 from oncall_common.approvals import ApprovalError, verify_approval
 from oncall_common.changes import build_change_record, flag_change_description
@@ -23,17 +25,40 @@ MAX_REPLICAS = 5
 ACTOR = "oncall-agent"
 
 
+class ActionError(ValueError):
+    pass
+
+
+class FlagStore(Protocol):
+    def write(self, document: dict[str, Any]) -> None: ...
+
+
+class FlagConsole:
+    """Writes the live flag file through flagd-ui's API. flagd reloads a written file at
+    once and tells its clients which flags changed. Restarting flagd instead is not enough:
+    some clients reconnect and keep serving the value they had cached.
+
+    Write-only on purpose: flagd-ui's read returns its own in-memory copy, which goes stale
+    whenever anything else writes the file."""
+
+    def __init__(self, base_url: str, client: httpx.Client | None = None) -> None:
+        self._base = base_url.rstrip("/")
+        self._http = client or httpx.Client(timeout=10.0)
+
+    def write(self, document: dict[str, Any]) -> None:
+        try:
+            self._http.post(f"{self._base}/write", json={"data": document}).raise_for_status()
+        except httpx.HTTPError as exc:
+            raise ActionError(f"could not write live feature flags: {exc}") from exc
+
+
 @dataclass
 class ActionDeps:
     kube: KubeClient
     namespace: str
     approval_secret: str | None
-    flagd_deployment: str = "flagd"
+    flags: FlagStore
     now: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
-
-
-class ActionError(ValueError):
-    pass
 
 
 def _authorize(deps: ActionDeps, tool: str, arguments: dict[str, Any], token: str | None) -> str:
@@ -176,6 +201,8 @@ def scale_deployment(
 def set_feature_flag(
     deps: ActionDeps, flag: str, variant: str, dry_run: bool, approval_token: str | None
 ) -> dict[str, Any]:
+    # The ConfigMap is the record of the current flags: every writer (this action and the
+    # chaos tool) updates it together with the live file flagd serves.
     path = f"/api/v1/namespaces/{deps.namespace}/configmaps/{FLAGD_CONFIGMAP}"
     configmap = deps.kube.get(path)
     document = json.loads(configmap["data"][FLAGD_FILE])
@@ -187,7 +214,7 @@ def set_feature_flag(
         "flag": flag,
         "from": previous,
         "to": variant,
-        "effect": "flagd restarts to load the new value",
+        "effect": "flagd reloads the flag live and notifies its clients",
     }
     if dry_run or previous == variant:
         return {
@@ -199,17 +226,9 @@ def set_feature_flag(
     approver = _authorize(
         deps, "set_feature_flag", {"flag": flag, "variant": variant}, approval_token
     )
+    deps.flags.write(document)
     configmap["data"][FLAGD_FILE] = json.dumps(document, indent=2)
-    deps.kube.put(path, configmap)
-    # flagd copies the ConfigMap at start-up, so a restart makes the change live.
-    deps.kube.patch(
-        _deployment_path(deps, deps.flagd_deployment),
-        {
-            "spec": {
-                "template": {"metadata": {"annotations": {RESTARTED_AT: deps.now().isoformat()}}}
-            }
-        },
-    )
+    deps.kube.put(path, configmap)  # resourceVersion guards concurrent edits
     deps.kube.post(
         f"/api/v1/namespaces/{deps.namespace}/configmaps",
         build_change_record(

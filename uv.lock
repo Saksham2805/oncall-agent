@@ -1381,6 +1381,7 @@ version = "0.1.0"
 source = { editable = "services/actions" }
 dependencies = [
     { name = "fastmcp" },
+    { name = "httpx" },
     { name = "oncall-common" },
     { name = "uvicorn", extra = ["standard"] },
 ]
@@ -1388,6 +1389,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "fastmcp", specifier = ">=4.2,<5" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "oncall-common", editable = "packages/common" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
 ]

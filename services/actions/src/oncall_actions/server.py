@@ -36,6 +36,7 @@ class ActionsSettings(DataPlaneSettings):
     kube_api_url: str | None = None
     target_namespace: str = "otel-demo"
     approval_secret: str | None = None
+    flagd_ui_url: str = "http://flagd.otel-demo.svc:4000/api"
 
 
 async def _run(fn, *args: Any) -> dict[str, Any]:
@@ -104,5 +105,6 @@ def create_app():
         kube=KubeClient(settings.kube_api_url),
         namespace=settings.target_namespace,
         approval_secret=settings.approval_secret,
+        flags=ops.FlagConsole(settings.flagd_ui_url),
     )
     return build_server(deps).http_app(path="/mcp")

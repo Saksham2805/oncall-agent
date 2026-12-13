@@ -67,16 +67,27 @@ class FakeKube:
         return body
 
 
+class FakeFlags:
+    def __init__(self) -> None:
+        self.writes: list[dict] = []
+
+    def write(self, document: dict) -> None:
+        self.writes.append(json.loads(json.dumps(document)))
+
+
 @pytest.fixture
 def kube() -> FakeKube:
     return FakeKube()
 
 
-def deps(kube: FakeKube, secret: str | None = SECRET) -> ops.ActionDeps:
+def deps(
+    kube: FakeKube, secret: str | None = SECRET, flags: FakeFlags | None = None
+) -> ops.ActionDeps:
     return ops.ActionDeps(
         kube=kube,  # pyright: ignore[reportArgumentType]
         namespace="otel-demo",
         approval_secret=secret,
+        flags=flags or FakeFlags(),
         now=lambda: datetime(2026, 12, 10, 9, 0, tzinfo=UTC),
     )
 
@@ -140,19 +151,54 @@ def test_scale_is_bounded(kube: FakeKube) -> None:
         ops.scale_deployment(deps(kube), "checkout", 50, dry_run=True, approval_token=None)
 
 
-def test_feature_flag_change_restarts_flagd_and_records_the_change(kube: FakeKube) -> None:
+def test_feature_flag_change_goes_live_without_restarting_flagd(kube: FakeKube) -> None:
+    flags = FakeFlags()
     args = {"flag": "paymentFailure", "variant": "off"}
     token = mint_approval(SECRET, "set_feature_flag", args, approved_by="alice")
     out = ops.set_feature_flag(
-        deps(kube), "paymentFailure", "off", dry_run=False, approval_token=token
+        deps(kube, flags=flags), "paymentFailure", "off", dry_run=False, approval_token=token
     )
     assert out["plan"]["from"] == "50%"
+    # Written live (flagd reloads and notifies clients), and persisted; flagd not restarted.
+    assert [d["flags"]["paymentFailure"]["defaultVariant"] for d in flags.writes] == ["off"]
     kinds = [(m, p.rsplit("/", 1)[-1]) for m, p, _ in kube.writes]
-    assert kinds == [("PUT", "flagd-config"), ("PATCH", "flagd"), ("POST", "configmaps")]
+    assert kinds == [("PUT", "flagd-config"), ("POST", "configmaps")]
     saved = json.loads(kube.writes[0][2]["data"]["demo.flagd.json"])
     assert saved["flags"]["paymentFailure"]["defaultVariant"] == "off"
-    record = json.loads(kube.writes[2][2]["data"]["record"])
+    record = json.loads(kube.writes[1][2]["data"]["record"])
     assert "approved by alice" in record["actor"]
+
+
+def test_feature_flag_writes_the_whole_configmap_document_live(kube: FakeKube) -> None:
+    # flagd-ui's own read can be stale (another writer changed the file), so the document
+    # written live comes from the ConfigMap, with only this flag changed.
+    kube.flags["flags"]["paymentUnreachable"] = {
+        "defaultVariant": "on", "variants": {"on": True, "off": False}
+    }  # fmt: skip
+    flags = FakeFlags()
+    token = mint_approval(
+        SECRET, "set_feature_flag", {"flag": "paymentFailure", "variant": "off"}, approved_by="a"
+    )
+    ops.set_feature_flag(
+        deps(kube, flags=flags), "paymentFailure", "off", dry_run=False, approval_token=token
+    )
+    written = {k: v["defaultVariant"] for k, v in flags.writes[0]["flags"].items()}
+    assert written == {"paymentFailure": "off", "paymentUnreachable": "on"}
+
+
+def test_flag_console_failure_changes_nothing(kube: FakeKube) -> None:
+    class Down(FakeFlags):
+        def write(self, document: dict) -> None:
+            raise ops.ActionError("could not write live feature flags: connection refused")
+
+    token = mint_approval(
+        SECRET, "set_feature_flag", {"flag": "paymentFailure", "variant": "off"}, approved_by="a"
+    )
+    with pytest.raises(ops.ActionError, match="could not write"):
+        ops.set_feature_flag(
+            deps(kube, flags=Down()), "paymentFailure", "off", dry_run=False, approval_token=token
+        )
+    assert kube.writes == []
 
 
 def test_unknown_flag_or_variant_is_rejected(kube: FakeKube) -> None:

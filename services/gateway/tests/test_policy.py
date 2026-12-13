@@ -70,7 +70,7 @@ def test_catalog_matches_the_servers_and_their_annotations() -> None:
             }
 
     tools = build_tools(Deps(None, None, None, None, None, "otel-demo"))  # pyright: ignore[reportArgumentType]
-    actions = build_actions(ActionDeps(None, "otel-demo", None))  # pyright: ignore[reportArgumentType]
+    actions = build_actions(ActionDeps(None, "otel-demo", None, None))  # pyright: ignore[reportArgumentType]
     exposed = {**asyncio.run(listed(tools)), **asyncio.run(listed(actions))}
     catalog = load_catalog()
     assert set(exposed) == set(catalog)

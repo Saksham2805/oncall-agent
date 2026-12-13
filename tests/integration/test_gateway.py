@@ -75,7 +75,7 @@ def kube() -> FakeKube:
 @pytest.fixture(scope="module")
 def gateway_url(database_url: str, kube: FakeKube) -> Iterator[str]:
     tools = build_tools(Deps(None, FakeLoki(), None, None, None, "otel-demo", now=lambda: NOW))  # pyright: ignore[reportArgumentType]
-    actions = build_actions(ActionDeps(kube, "otel-demo", SECRET))  # pyright: ignore[reportArgumentType]
+    actions = build_actions(ActionDeps(kube, "otel-demo", SECRET, None))  # pyright: ignore[reportArgumentType]
     tools_url, tools_srv = serve(tools.http_app(path="/mcp"))
     actions_url, actions_srv = serve(actions.http_app(path="/mcp"))
     settings = GatewaySettings(

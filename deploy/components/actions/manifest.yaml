@@ -77,6 +77,7 @@ spec:
             - name: ONCALL_APPROVAL_SECRET
               valueFrom: {secretKeyRef: {name: oncall-approval-key, key: key}}
             - {name: ONCALL_TARGET_NAMESPACE, value: "${TARGET_NAMESPACE}"}
+            - {name: ONCALL_FLAGD_UI_URL, value: "http://flagd.${TARGET_NAMESPACE}.svc:4000/api"}
           readinessProbe:
             httpGet: {path: /healthz, port: http}
             periodSeconds: 5
