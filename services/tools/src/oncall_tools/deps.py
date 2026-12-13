@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from oncall_common.kube import KubeClient
 from oncall_tools.backends import LokiClient, PrometheusClient, TempoClient
+from oncall_tools.embeddings import Embedder
 
 
 @dataclass
@@ -19,6 +20,7 @@ class Deps:
     sessions: sessionmaker[Session] | None
     namespace: str
     max_window_minutes: int = 360
+    embedder: Embedder | None = None  # None: keyword-only search
     now: Callable[[], float] = field(default=time.time)
 
     def window(self, minutes: int) -> int:

@@ -21,6 +21,7 @@ from oncall_common.kube import KubeClient, KubeError
 from oncall_tools import changes, cluster, knowledge, logs, metrics, traces
 from oncall_tools.backends import BackendError, LokiClient, PrometheusClient, TempoClient
 from oncall_tools.deps import Deps
+from oncall_tools.embeddings import FastEmbedder
 from oncall_tools.settings import ToolsSettings
 
 READ_ONLY = {
@@ -168,18 +169,25 @@ def build_server(deps: Deps) -> FastMCP:
     # ---------------------------------------------------------------- knowledge
     @mcp.tool(annotations=READ_ONLY)
     async def search_runbooks(
-        query: Annotated[str, Field(description="Symptoms or service names")],
+        query: Annotated[str, Field(description="Symptoms, errors or service names")],
         limit: Annotated[int, Field(ge=1, le=5)] = 3,
     ) -> dict[str, Any]:
-        """Runbooks relevant to the symptoms, best match first."""
+        """Runbooks relevant to the symptoms, best match first, matched by meaning and by
+        keywords. Each result quotes its best-matching section."""
         return await _run(knowledge.search_runbooks, deps, query, limit)
 
     @mcp.tool(annotations=READ_ONLY)
     async def search_similar_incidents(
-        service: Service, limit: Annotated[int, Field(ge=1, le=10)] = 5
+        service: Service,
+        limit: Annotated[int, Field(ge=1, le=10)] = 5,
+        query: Annotated[
+            str | None,
+            Field(description="Symptoms to match against past postmortems, on any service"),
+        ] = None,
     ) -> dict[str, Any]:
-        """Past closed incidents involving a service, newest first."""
-        return await _run(knowledge.search_similar_incidents, deps, service, limit)
+        """Past closed incidents: those whose postmortem matches the query (what was wrong,
+        what fixed it), then the service's other past incidents, newest first."""
+        return await _run(knowledge.search_similar_incidents, deps, service, limit, query)
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_: Request) -> JSONResponse:
@@ -198,6 +206,11 @@ def build_deps(settings: ToolsSettings) -> Deps:
         sessions=build_session_factory(build_engine(settings.database_url, pool_size=2)),
         namespace=settings.target_namespace,
         max_window_minutes=settings.max_window_minutes,
+        embedder=FastEmbedder(
+            settings.embedding_model, settings.embedding_cache_dir, settings.embedding_threads
+        )
+        if settings.embedding_model
+        else None,
     )
 
 

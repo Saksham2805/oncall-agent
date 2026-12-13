@@ -75,7 +75,10 @@ def engine(database_url: str) -> Iterator[Engine]:
 def factory(engine: Engine) -> Iterator[sessionmaker[Session]]:
     with engine.begin() as conn:
         conn.execute(
-            text("TRUNCATE incidents, alerts, incident_events, investigations, changes, tool_calls")
+            text(
+                "TRUNCATE incidents, alerts, incident_events, investigations, changes, "
+                "tool_calls, documents, chunks"
+            )
         )
     factory = build_session_factory(engine)
     with transaction(factory) as session:
