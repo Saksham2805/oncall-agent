@@ -135,10 +135,14 @@ async def _stopped(deps: Deps) -> State | None:
 async def load_context(state: State, runtime: Runtime[Deps]) -> State:
     deps, incident = runtime.context, state["incident"]
     services = incident["services"][:3]
+    summaries = [a.get("summary") or a.get("alertname") or "" for a in incident.get("alerts", [])]
+    query = ". ".join(dict.fromkeys(s for s in [incident["title"], *summaries] if s))
     runbooks = await _tool(
-        deps, "search_runbooks", {"query": " ".join([incident["title"], *services]), "limit": 2}
+        deps, "search_runbooks", {"query": " ".join([query, *services]), "limit": 2}
     )
-    similar = await _tool(deps, "search_similar_incidents", {"service": services[0], "limit": 3})
+    similar = await _tool(
+        deps, "search_similar_incidents", {"service": services[0], "limit": 3, "query": query}
+    )
     dependencies = {
         s: await _tool(deps, "get_service_dependencies", {"service": s}) for s in services
     }
@@ -568,8 +572,9 @@ async def postmortem(state: State, runtime: Runtime[Deps]) -> State:
         f"{post['summary']}\n\nRoot cause: {post['root_cause']}\n"
         f"What fixed it: {post['what_fixed_it']}\nTo prevent a recurrence: {post['prevent']}"
     )
+    incident = state["incident"]
     await deps.recorder.save_postmortem(
-        state["incident"]["id"], state["incident"]["services"], body
+        incident["id"], incident["title"], incident["services"], body
     )
     await deps.recorder.event("postmortem_written", post)
     return {"postmortem": post}

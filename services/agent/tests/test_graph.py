@@ -141,7 +141,7 @@ class FakeRecorder:
     def __init__(self, clears_when: Callable[[], bool] = lambda: False, firing: int = 0) -> None:
         self.events: list[tuple[str, dict]] = []
         self.statuses: list[tuple[str, str]] = []
-        self.postmortems: list[tuple[str, list[str], str]] = []
+        self.postmortems: list[tuple[str, str, list[str], str]] = []
         self.clears_when = clears_when
         self.firing = firing
 
@@ -157,8 +157,10 @@ class FakeRecorder:
     async def alerts_firing_count(self) -> int:
         return self.firing
 
-    async def save_postmortem(self, incident_id: str, services: list[str], body: str) -> None:
-        self.postmortems.append((incident_id, services, body))
+    async def save_postmortem(
+        self, incident_id: str, title: str, services: list[str], body: str
+    ) -> None:
+        self.postmortems.append((incident_id, title, services, body))
 
 
 INCIDENT = {
@@ -218,6 +220,7 @@ def test_full_run_finds_the_flag_and_previews_the_revert() -> None:
     assert report["proposal"]["status"] == "executed"
     assert report["action_outcome"] == "resolved"
     assert report["postmortem"]["root_cause"]
+    assert [p[:2] for p in recorder.postmortems] == [("i-1", "payment error rate above 5%")]
     # The approved fix was executed for real: dry_run=False, with the approval token.
     assert (
         "set_feature_flag",

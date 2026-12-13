@@ -85,7 +85,9 @@ class Recorder:
 
         return await anyio.to_thread.run_sync(run)
 
-    async def save_postmortem(self, incident_id: str, services: list[str], body: str) -> None:
+    async def save_postmortem(
+        self, incident_id: str, title: str, services: list[str], body: str
+    ) -> None:
         """Upsert so a crash-and-retry of the postmortem step (the LLM call succeeded, the
         process died before this write) overwrites rather than violates the (kind, slug)
         uniqueness that `seed_runbooks` relies on for the same table."""
@@ -94,13 +96,13 @@ class Recorder:
         def run() -> None:
             with transaction(self._factory) as session:
                 stmt = insert(Document).values(
-                    kind="postmortem", slug=slug, title=f"Postmortem: {slug}",
+                    kind="postmortem", slug=slug, title=f"Postmortem: {title}",
                     services=services, body=body,
                 )  # fmt: skip
                 session.execute(
                     stmt.on_conflict_do_update(
                         constraint="documents_kind_slug_key",
-                        set_={"services": services, "body": body},
+                        set_={"title": f"Postmortem: {title}", "services": services, "body": body},
                     )
                 )
 
