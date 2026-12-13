@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 import structlog
+from langgraph.types import Command
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -106,13 +107,25 @@ async def run_investigation(
     resuming = bool(snapshot.next)
     if snapshot.values.get("report"):
         return {"status": "already_done", "investigation_id": str(inv.id)}
-    await recorder.set_incident_status(
-        "investigating", "investigation resumed" if resuming else "investigation started"
-    )
-    await recorder.event(
-        "investigation_started",
-        {"investigation_id": str(inv.id), "resumed": resuming, "models": settings.models()},
-    )
+
+    # "start" continues the checkpoint after a crash (plain None) or begins a fresh run.
+    # "resume"/"followup" carry an operator's decision; Command(resume=...) delivers it to
+    # the paused `await_decision` node. If the thread isn't actually paused there (a stray
+    # redelivery after it already moved on), LangGraph treats Command(resume=...) just like
+    # None and continues from the checkpoint, so this is safe either way.
+    if task.type == "start":
+        await recorder.set_incident_status(
+            "investigating", "investigation resumed" if resuming else "investigation started"
+        )
+        await recorder.event(
+            "investigation_started",
+            {"investigation_id": str(inv.id), "resumed": resuming, "models": settings.models()},
+        )
+        graph_input = None if resuming else {"incident": incident}
+    elif task.type == "resume":
+        graph_input = Command(resume=dict(task.resume_payload or {}))
+    else:  # "followup"
+        graph_input = Command(resume={"action": "ask", "question": task.question})
 
     async with toolbox_factory(str(inv.incident_id), str(inv.id)) as toolbox:
         deps = Deps(
@@ -122,10 +135,14 @@ async def run_investigation(
             recorder=recorder,
             max_tool_calls_per_investigator=settings.max_tool_calls_per_investigator,
             max_critic_loops=settings.max_critic_loops,
+            verify_timeout_s=settings.verify_timeout_s,
+            verify_poll_s=settings.verify_poll_s,
+            verify_error_ratio_max=settings.verify_error_ratio_max,
+            max_fix_attempts=settings.max_fix_attempts,
         )
         try:
             state = await asyncio.wait_for(
-                graph.ainvoke(None if resuming else {"incident": incident}, config, context=deps),
+                graph.ainvoke(graph_input, config, context=deps),
                 timeout=settings.wall_time_s,
             )
         except TimeoutError:
@@ -141,10 +158,15 @@ async def run_investigation(
             await recorder.save_progress(budget.snapshot())
             raise
 
+    if "__interrupt__" in state:
+        # Paused for a human; could be hours. Keep the spend counters current in the
+        # meantime, but leave Investigation.status as "running" -- it still is, just paused.
+        await recorder.save_progress(budget.snapshot())
+        return {"status": "awaiting_approval", "investigation_id": str(inv.id)}
+
     report = state.get("report") or {}
     status = "completed" if report.get("complete") else "partial"
     await recorder.save_progress(budget.snapshot(), status=status, finished=True)
-    # Phase 5 adds approval: a proposal will move the incident to awaiting_approval.
     await recorder.set_incident_status("monitoring", f"investigation {status}")
     log.info(
         "investigation_finished",

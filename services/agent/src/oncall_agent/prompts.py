@@ -110,3 +110,14 @@ system). Prefer reverting the change that caused the incident (turn a flag back,
 deployment) over restarting or scaling. Arguments must name exact flags, variants and \
 deployments seen in the evidence. A human reviews your proposal before anything runs."""
 )
+
+POSTMORTEM = (
+    COMMON
+    + """
+
+Your job now: write a short postmortem for an incident that has just been resolved. Cite \
+evidence ids for the summary and the root cause. what_fixed_it names the action taken and, \
+in one sentence, the check that confirmed recovery (alerts cleared, error rate back down). \
+prevent is one concrete, specific suggestion (a test, an alert, a guard), not a platitude. \
+Do not call tools."""
+)

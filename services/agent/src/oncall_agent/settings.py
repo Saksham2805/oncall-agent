@@ -9,7 +9,7 @@ from pydantic import Field
 from oncall_common import DataPlaneSettings
 
 MUSE_EMBER_FREE = "meta/muse-ember-1.1:free"
-NODES = ("triage", "investigator", "synthesize", "critic", "recommend")
+NODES = ("triage", "investigator", "synthesize", "critic", "recommend", "postmortem")
 DEFAULT_MODELS = {"openrouter": MUSE_EMBER_FREE}
 DEFAULT_KEY_FILE = Path.home() / ".config" / "oncall" / "openrouter.key"
 
@@ -38,6 +38,7 @@ class AgentSettings(DataPlaneSettings):
                 "synthesize": "medium",
                 "critic": "medium",
                 "recommend": "medium",
+                "postmortem": "low",
             }
         )
     )
@@ -56,6 +57,15 @@ class AgentSettings(DataPlaneSettings):
     max_tool_calls_per_investigator: int = 6
     max_critic_loops: int = 1
     wall_time_s: int = 600
+
+    # After an approved fix runs: how long and how often to check that it worked, and how
+    # little error is "recovered" (an absolute threshold, not relative to baseline, so it
+    # doesn't depend on each fault's own numbers).
+    verify_timeout_s: int = 180
+    verify_poll_s: int = 20
+    verify_error_ratio_max: float = 0.02
+    # Total execute attempts allowed per incident (1 = no retry if the first fix doesn't work).
+    max_fix_attempts: int = 2
 
     def models(self) -> dict[str, str]:
         if self.models_json:

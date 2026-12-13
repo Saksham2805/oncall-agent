@@ -93,3 +93,11 @@ class ActionChoice(Strict):
     )
     rationale: str
     expected_effect: str
+
+
+class Postmortem(Strict):
+    summary: str = Field(description="One paragraph: what happened, from alert to resolution")
+    root_cause: str = Field(description="The underlying cause, not the symptom")
+    what_fixed_it: str = Field(description="The action taken and why it resolved the incident")
+    evidence: list[str] = Field(description="Evidence ids (E1, E2, ...) the summary relies on")
+    prevent: str = Field(description="One concrete suggestion to prevent a recurrence")

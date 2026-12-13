@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import anyio
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from oncall_common.db.incidents import (
@@ -14,7 +15,7 @@ from oncall_common.db.incidents import (
     resolve_if_clear,
     set_status,
 )
-from oncall_common.db.models import CLOSED_STATUSES, Incident, Investigation
+from oncall_common.db.models import CLOSED_STATUSES, Document, Incident, Investigation
 from oncall_common.db.session import transaction
 
 
@@ -73,6 +74,37 @@ class Recorder:
                 return None
 
         return await anyio.to_thread.run_sync(run)
+
+    async def alerts_firing_count(self) -> int:
+        """How many of this incident's alerts are still firing. Used by `verify` to check
+        whether an executed fix actually cleared them."""
+
+        def run() -> int:
+            with transaction(self._factory) as session:
+                return count_firing_alerts(session, self.incident_id)
+
+        return await anyio.to_thread.run_sync(run)
+
+    async def save_postmortem(self, incident_id: str, services: list[str], body: str) -> None:
+        """Upsert so a crash-and-retry of the postmortem step (the LLM call succeeded, the
+        process died before this write) overwrites rather than violates the (kind, slug)
+        uniqueness that `seed_runbooks` relies on for the same table."""
+        slug = f"incident-{incident_id}"
+
+        def run() -> None:
+            with transaction(self._factory) as session:
+                stmt = insert(Document).values(
+                    kind="postmortem", slug=slug, title=f"Postmortem: {slug}",
+                    services=services, body=body,
+                )  # fmt: skip
+                session.execute(
+                    stmt.on_conflict_do_update(
+                        constraint="documents_kind_slug_key",
+                        set_={"services": services, "body": body},
+                    )
+                )
+
+        await anyio.to_thread.run_sync(run)
 
     async def set_incident_status(self, status: str, reason: str) -> None:
         def run() -> None:
