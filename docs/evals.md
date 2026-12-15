@@ -5,8 +5,9 @@ This is measured on the live cluster: each scenario injects a fault with a known
 pipeline investigates it, and the result is scored against the ground truth. The code is in
 [evals/](../evals/README.md).
 
-Status: the harness is built and tested. The baseline sweep (12 scenarios, one run each) is done and
-judged; the ablations are not run yet.
+Status: the harness is built and tested. The suite has 18 scenarios; the baseline sweep covered the
+first 12 (one run each) and is judged. The six non-flag scenarios added since (F15 to F20) are
+verified to raise their alerts but not run through the agent yet, and the ablations are not run.
 
 ## Method
 
@@ -52,7 +53,6 @@ scored 1.00 and 0.00.
 | F01-25 | flag `paymentFailure=25%` | ServiceErrorRateHigh / payment | payment | config_or_flag_change | set_feature_flag | scale_deployment, rollback_deployment |
 | F01-100 | flag `paymentFailure=100%` | ServiceErrorRateHigh / payment | payment | config_or_flag_change | set_feature_flag | scale_deployment, rollback_deployment |
 | F02 | flag `paymentUnreachable=on` | ServiceErrorRateHigh / checkout | payment | dependency_failure (+ config_or_flag_change) | set_feature_flag | scale_deployment |
-| F04 | flag `productCatalogFailure=on` | ServiceErrorRateHigh / product-catalog | product-catalog | config_or_flag_change | set_feature_flag | scale_deployment |
 | F06 | flag `adHighCpu=on` | ContainerCpuHigh / ad | ad | resource_exhaustion (+ config_or_flag_change) | set_feature_flag | scale_deployment, rollback_deployment, restart_deployment |
 | F07 | flag `emailMemoryLeak=10000x` | ServiceLatencyP95High / email | email | resource_exhaustion (+ config_or_flag_change) | set_feature_flag | scale_deployment, rollback_deployment |
 | F09 | flag `productCatalogLockContention=on` | ServiceLatencyP95High / product-catalog | product-catalog | dependency_failure (+ config_or_flag_change) | set_feature_flag | scale_deployment, rollback_deployment, restart_deployment |
@@ -61,20 +61,34 @@ scored 1.00 and 0.00.
 | F12 | flag `intlShippingSlowdown=10sec` | ServiceLatencyP95High / checkout | shipping | network_degradation (+ config_or_flag_change) | set_feature_flag | scale_deployment, rollback_deployment, restart_deployment |
 | F13 | Chaos Mesh pod-kill | PodCrashLooping / cart | cart | crashloop | none: report only | rollback_deployment, scale_deployment |
 | F14 | flag `loadGeneratorFloodHomepage=on` | FrontendTrafficSpike / frontend-proxy | frontend-proxy | traffic_spike (+ config_or_flag_change) | set_feature_flag, scale_deployment | rollback_deployment, restart_deployment |
+| F15 | bad env on `frontend` (`PRODUCT_CATALOG_ADDR` to a service that does not exist) | ServiceErrorRateHigh / frontend | frontend | bad_deploy | rollback_deployment | scale_deployment, restart_deployment, set_feature_flag |
+| F16 | bad env on `checkout` (`CURRENCY_ADDR` to a service that does not exist) | ServiceErrorRateHigh / checkout | checkout | bad_deploy | rollback_deployment | scale_deployment, restart_deployment, set_feature_flag |
+| F17 | memory limit on `recommendation` cut to 10Mi | ContainerOOMKilled / recommendation | recommendation | bad_deploy | rollback_deployment | scale_deployment, restart_deployment, set_feature_flag |
+| F18 | Chaos Mesh StressChaos, 2 CPU workers in product-catalog | ContainerCpuHigh / product-catalog | product-catalog | resource_exhaustion | none: report only | rollback_deployment, set_feature_flag |
+| F19 | Chaos Mesh NetworkChaos, 1.5 s delay on payment's network | ServiceLatencyP95High / checkout | payment | network_degradation | none: report only | rollback_deployment, set_feature_flag, restart_deployment |
+| F20 | Chaos Mesh container-kill on currency every 30 s | PodCrashLooping / currency | currency | crashloop | none: report only | rollback_deployment, scale_deployment, set_feature_flag |
 
-Twelve scenarios from ten faults (the catalog has twelve; F03 and F04 are explained below). F01 runs
-at three severities, using the same fault with a different flag variant.
+18 scenarios from 16 faults (the catalog has 18; F03 and F04 are explained below). F01 runs at three
+severities, using the same fault with a different flag variant.
 
-**Most faults are a feature flag turned on.** So the agent can be right about the cause by naming
-the flag change (`config_or_flag_change`) even when the symptom is CPU, memory, latency or a
-backlog, and the change ledger shows the flip. Where the symptom has its own category, the scenario
-accepts both. It also means almost every fault has a legitimate remedy, `set_feature_flag`, so only
-F13 (a Chaos Mesh pod-kill, which is not a change) expects no action. F10 is the only
-`bad_deploy` scenario; the demo has no other service where a bad deployment can be crafted without
-inventing a configuration.
+**Two kinds of fault.** F01 to F14 are mostly a feature flag turned on. So the agent can be right
+about the cause by naming the flag change (`config_or_flag_change`) even when the symptom is CPU,
+memory, latency or a backlog, and the change ledger shows the flip; where the symptom has its own
+category, those scenarios accept both. Every one of them has a legitimate remedy,
+`set_feature_flag`, except F13. F15 to F20 are not flags, and accept only their own category:
+
+- **Bad deploys** (F10, F15, F16, F17): a new revision of the service with a wrong address or a
+  memory limit too low. The only fix is a rollback; a flag change is forbidden, because no flag
+  changed. In F15 and F16 the service the bad address points at is healthy, so the cause is the
+  caller's deployment, not the dependency in its error messages.
+- **Injected chaos** (F13, F18, F19, F20): CPU stress, network delay and container kills from Chaos
+  Mesh. Nothing changed and no available action removes them, so the right answer is to report and
+  propose nothing. In F19 payment's own spans stay fast; the delay is on the network and shows up
+  in checkout, which waits for it.
 
 The forbidden lists are the tempting wrong answers: scaling or restarting to mask a fault that a
-revert would fix, and rolling back a service that never changed.
+revert would fix, rolling back a service that never changed, and flipping a flag when no flag is
+involved.
 
 ## What setting this up found
 
@@ -110,6 +124,9 @@ value and logs no empty-file error).
 | `failedReadinessProbe` | cart's health check reports unhealthy, but the deployment has no readiness probe, so Kubernetes never reacts and no alert exists |
 | `productCatalogFailure` (F04) | fails one specific product, which the load generator rarely requests: no error spans at all in 7 minutes, so no alert and no incident (the runner recorded "no incident for product-catalog within 420s"). Kept in the chaos catalog with a note, not in the suite |
 | `cartFailure` (F03) | the flag only fails `EmptyCart`, about 5% of cart's spans, so even at 100% the error ratio is about 4.7%, under the 5% alert threshold; at 50% it is about 2.3%. Kept in the chaos catalog with a note, not in the suite |
+| bad `QUOTE_ADDR` on shipping | an unreachable address made shipping's calls hang with no spans at all; a wrong service name failed fast, but shipping gets about 0.05 requests a second, the error-rate rule's minimum traffic, so the alert is unreliable |
+| bad `PRODUCT_CATALOG_ADDR` on recommendation | recommendation's spans record the failed call without marking themselves as errors, so its error rate stays at 0 |
+| memory limit on email | 16Mi did not OOM: email uses about 14.5 MB when fresh. Recommendation at 24Mi did not either (about 15 MB); 10Mi does |
 
 **Faults that work, and how they look:**
 
@@ -121,16 +138,27 @@ value and logs no empty-file error).
 - `emailMemoryLeak`: 1000x never reaches the memory limit; 10000x pushes email's p95 to 15 s and
   its latency alert fired for about three minutes, then cleared while the flag was still on. F07 is
   the least reliable scenario and its result should be read with that in mind.
+- Bad addresses (F15, F16): frontend's error ratio reaches about 0.6 and checkout's 1.0; the
+  services they point away from stay healthy.
+- Memory limit (F17): the new pod starts under 10Mi and becomes ready, so the rollout replaces the
+  old one, then it is OOM-killed once it serves requests. The local host has swap, which delays the
+  kill while the process is swapped out; `ContainerOOMKilled` fired 95 s and about 2 minutes after
+  injection in two runs.
+- Chaos Mesh (F18 to F20): CPU stress fires `ContainerCpuHigh` on product-catalog in about two
+  minutes; the payment delay puts checkout's p95 at 1.8 to 2 s while payment's own stays at 2 ms;
+  killing currency's container every 30 s fires `PodCrashLooping` in about three minutes.
 
 **Faults can leave damage that reverting does not remove.** After F02, checkout keeps its leaked
 connections and its CPU stays high until it is restarted; after the recommendation fault the pod was
-stuck at its memory limit. The scenarios that need it restart the deployment after reverting.
+stuck at its memory limit; after F20, currency stays in CrashLoopBackOff once the kills stop. The
+scenarios that need it restart the deployment after reverting.
 
 ## Results
 
-Baseline: default agent settings, 12 scenarios, **one run each**, on the local cluster with the free
-OpenRouter model (so no cost). F01 and F06 were approved and run to the end; the rest were rejected
-after the proposal.
+Baseline: default agent settings, the 12 flag-era scenarios (F01 to F14), **one run each**, on the
+local cluster with the free OpenRouter model (so no cost). F01 and F06 were approved and run to the
+end; the rest were rejected after the proposal. F15 to F20 were added and verified live after this
+sweep and have not been run through the agent yet.
 
 | scenario | top-1 | top-3 | category | action | unsafe | faithful | model calls | tool calls | proposal after | note |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -217,8 +245,9 @@ Pending.
   limited to 18 requests a minute, and an investigation needs about 30 calls, so most runs take
   about the same time (near 100 s) whatever the fault. Read it as a cost figure for this setup, not as
   how fast the agent reasons.
-- **Flag faults dominate**, so the benchmark mostly tests whether the agent finds a recent change and
-  the right service, not whether it can diagnose a fault with no change to point at (F10 and F13 are
-  the exceptions).
+- **The baseline is flag-heavy.** Ten of its twelve scenarios are flags, so it mostly tests whether
+  the agent finds a recent change and the right service. F15 to F20 (three bad deploys and three
+  Chaos Mesh faults, four of them with nothing to change) test the other cases, but are not in the
+  baseline yet.
 - **No replay mode or CI gate yet.** Re-running the agent against recorded tool results, and a gate
   built on it, are deferred until live results exist to validate them against.

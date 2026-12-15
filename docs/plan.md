@@ -484,6 +484,8 @@ Every tool call (allowed or denied) → `tool_calls` with identity, args, decisi
 
 ## 12. Fault catalog (ground truth)
 
+> This is the original plan. The implemented catalog, with its own numbering and the faults that were verified or dropped, is [chaos/src/oncall_chaos/catalog.yaml](../chaos/src/oncall_chaos/catalog.yaml); see [evals.md](evals.md).
+
 > Flag names verified against opentelemetry-demo chart 0.42.8 (2026-12-08). Also available: `emailMemoryLeak` (memory leak in email), `adFailure`, `adManualGc`, `failedReadinessProbe`, `productCatalogLockContention`, `intlShippingSlowdown`. The demo's flagd copies its config once at pod start, so the injector updates the ConfigMap and the live file.
 
 | # | Fault | Mechanism | Root-cause service | Category | Acceptable actions |

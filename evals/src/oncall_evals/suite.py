@@ -2,7 +2,8 @@
 
 Most faults are a feature flag flipped on, so an agent that finds the flag change and names
 it (config_or_flag_change) is right about the cause even when the symptom is CPU, memory or
-latency; those scenarios accept both categories. F10 and F13 are not flag changes.
+latency; those scenarios accept both categories. F10, F13 and F15 to F20 are not flag changes
+(bad deploys and Chaos Mesh faults) and accept only their own category.
 
 F03 (cartFailure) and F04 (productCatalogFailure) are in the chaos catalog but not here, because
 neither reliably raises its alert at the demo's traffic: F03 only fails EmptyCart, about 5% of
@@ -28,4 +29,11 @@ SCENARIOS: list[Scenario] = [
     Scenario(id="F12", fault_id="F12", accept_categories=[FLAG]),
     Scenario(id="F13", fault_id="F13"),
     Scenario(id="F14", fault_id="F14", accept_categories=[FLAG]),
+    # Not feature flags: bad deploys and Chaos Mesh faults.
+    Scenario(id="F15", fault_id="F15"),
+    Scenario(id="F16", fault_id="F16"),
+    Scenario(id="F17", fault_id="F17"),
+    Scenario(id="F18", fault_id="F18"),
+    Scenario(id="F19", fault_id="F19"),
+    Scenario(id="F20", fault_id="F20", restart_after=["currency"]),
 ]

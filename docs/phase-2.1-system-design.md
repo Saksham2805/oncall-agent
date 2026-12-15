@@ -38,7 +38,7 @@ be measured. That grading is Phase 6; its first results are in [evals.md](evals.
 | 3 | Tool servers (MCP) and tool gateway with Cedar authorization | ✅ done, live-verified |
 | 4 | **The agent** (LangGraph investigation graph) | ✅ done, live-verified |
 | 5 | Approval in the UI, actions, recovery verification, postmortem, memory (semantic search over runbooks and postmortems) | ✅ done, live-verified |
-| 6 | Evaluation: fault benchmark, ablations, CI gate | 🔶 in progress: live runner, scorers and DeepEval judge built; baseline run (12 scenarios); ablations, replay mode and CI gate remain |
+| 6 | Evaluation: fault benchmark, ablations, CI gate | 🔶 in progress: live runner, scorers and DeepEval judge built; baseline run (12 scenarios); suite grown to 18 with bad-deploy and Chaos Mesh faults; ablations, replay mode and CI gate remain |
 | 7 | Full UI (postmortems, audit, evals), Slack approvals, hardening | ⬜ (the incident page already shows the investigation as structured cards, the approval controls and the postmortem) |
 | 8 | AWS (Bedrock + AgentCore) | ⬜ |
 | 9 | Portfolio: README, demo video, write-up | ⬜ |
