@@ -1,8 +1,8 @@
 # AI On-Call Engineer: Implementation Plan
 
 > Working name: `oncall-agent` (final name is an open decision).
-> Status: planning. Local-first build; AWS (Bedrock + AgentCore) migration in a later phase.
-> Last updated: 2026-12-02
+> Status: Phases 0 to 5 are built and live-verified; Phase 6 (evaluation) is in progress, with its baseline done. Local-first build; AWS (Bedrock + AgentCore) migration in a later phase. The sections below are the original plan; where the build differs, [evals.md](evals.md) and the README say how.
+> Last updated: 2026-12-15
 
 ---
 

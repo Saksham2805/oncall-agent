@@ -4,15 +4,19 @@ An AI on-call engineer. It receives alerts from a Kubernetes system, groups them
 
 Accuracy is measured with a fault-injection benchmark: every injected fault has a known root cause.
 
-> Status: built and verified on a live cluster: the testbed (a demo microservice app on Kubernetes, its monitoring, and a fault injector), the data plane (alerts become incidents, shown live in a web UI), the agent's 19 tools behind a gateway that authenticates, authorizes with Cedar, redacts and audits every call, with writes requiring a human approval, the LangGraph investigation agent, which finds the root cause of injected faults and proposes a fix, and the human-in-the-loop loop: the run pauses for an operator to approve, reject or ask a question in the UI; an approved fix is executed with a signed approval token, recovery is verified, a failed fix is re-investigated, and a postmortem is written; runbooks and postmortems are found by meaning (local embeddings in pgvector), so the next incident gets the relevant runbook section and past postmortems even on another service. Evaluation is next.
+> Status: Phases 0-5 are built and verified on a live cluster, and Phase 6 (evaluation) is in progress.
+>
+> - **Built and verified:** the testbed (a demo microservice app on Kubernetes, its monitoring, and a fault injector); the data plane (alerts become incidents, shown live in a web UI); the agent's tools behind a gateway that authenticates, authorizes with Cedar, redacts and audits every call; the LangGraph investigation agent; and the human-in-the-loop loop: the run pauses for an operator to approve, reject or ask a question in the UI, an approved fix is executed with a signed approval token, recovery is checked on the root-cause service and the services the incident is about, a failed fix is re-investigated, and a postmortem is written. Runbooks and postmortems are found by meaning (local embeddings in pgvector), so the next incident gets the relevant runbook section and past postmortems even on another service.
+> - **Evaluation:** 12 catalogued faults with known root causes, 10 of them run as 12 scenarios by a live runner that injects each fault, lets the real pipeline investigate, scores the diagnosis and proposal against the ground truth, and cleans up. Scorers cover root cause (top-1 and top-3), category, whether the proposed action is appropriate or unsafe, and cost; DeepEval judges whether the hypothesis and postmortem are supported by the evidence they cite. Baseline (one run per scenario): root cause top-1 83%, top-3 92%, category 100%, appropriate action 100%, **zero unsafe actions**, faithfulness 0.97. The two top-1 misses named the source or the alerting service rather than my label, with the right fix. The ablations (review loop on/off, semantic memory on/off) are not run yet. See [docs/evals.md](docs/evals.md) and [evals/README.md](evals/README.md).
 >
 > - [docs/phase-2.1-system-design.md](docs/phase-2.1-system-design.md): diagrams of the whole system, the end-to-end flow, every component, and what is built so far
 > - [docs/plan.md](docs/plan.md): full implementation plan
 > - [deploy/README.md](deploy/README.md): deploying to a local kind cluster or any other cluster
+> - [evals/README.md](evals/README.md): running the fault-injection evaluation
 > - [docs/adr/](docs/adr/): decision records
 
 ## Stack
-LangGraph · OpenRouter · MCP · Cedar · Postgres + pgvector · SQS-compatible queues · OpenTelemetry · OpenTelemetry Demo on kind · Chaos Mesh · FastAPI · Next.js. AWS target: Bedrock + AgentCore.
+LangGraph · OpenRouter · DeepEval · fastembed · MCP · Cedar · Postgres + pgvector · SQS-compatible queues · OpenTelemetry · OpenTelemetry Demo on kind · Chaos Mesh · FastAPI · Next.js. AWS target: Bedrock + AgentCore.
 
 ## Development
 
@@ -24,14 +28,23 @@ make check     # lint + typecheck + tests (same as CI)
 make help      # all targets
 ```
 
+Evaluation (needs the cluster and `make port-forward`; see [evals/README.md](evals/README.md)):
+
+```bash
+make eval-list                                     # scenarios and their ground truth
+make eval-live SCENARIOS=F01,F09 APPROVE=F01       # run on the live cluster
+make eval-judge RESULTS=evals/results/<run>        # faithfulness scoring with DeepEval
+make eval-report RESULTS=evals/results/<run>       # results table and totals
+```
+
 ## Repository layout
 ```
 packages/common/   shared settings, logging, telemetry
 services/          ingest, correlator, dispatcher, agent, control_api, tools, actions, gateway
 ui/                operator UI (Next.js, static export served by control_api)
 chaos/             fault catalog with ground truth, and the chaos CLI
+evals/             evaluation: scenarios, live runner, scorers, DeepEval judge (results are git-ignored)
 deploy/            deploy.sh, one folder per component, local kind config; later aws (terraform)
-evals/snapshots/   audited tool-call recordings for replay in evaluations
 docs/              system design, plan, decision records
 ```
 
@@ -42,5 +55,10 @@ Known gaps found while testing on the live cluster, not yet fixed:
 - **Faster retry after an agent crash.** A failed task becomes visible in the queue again only after the visibility timeout (15 minutes). Fix: on failure, shorten the message's visibility to a backoff (about 30s, growing per attempt).
 - **Stop flapping investigations mid-step.** The agent checks whether alerts are still firing before each graph step, so an alert that resolves while investigators are running still costs their whole tool loops. Fix: also check before each model call inside a step.
 - **Stuck incident after a failed task.** While the agent owns an incident (investigating, awaiting approval, mitigating), only the agent changes its status. If its task fails every delivery and is dead-lettered, the incident stays in that status. Fix: when a task is dead-lettered, move the incident back to monitoring so it closes once its alerts clear.
-- **F02 leaves checkout leaking.** While `paymentUnreachable` is on, checkout opens a connection to `badAddress` per order and never closes it; turning the flag off stops new leaks, but goroutines and CPU stay high until checkout restarts, so `ContainerCpuHigh` fires after a revert and the next inject fails the baseline check. Fix: restart checkout as part of reverting F02; prompt the agent to consider a restart when the cause is already reverted but the symptom persists.
-- **F02 ground truth.** F02 is triggered by a feature flag on payment but labelled `dependency_failure`; under the category definitions the agent uses, that reads as `config_or_flag_change`. Settle the label or the root-cause service before benchmarking F02.
+- **F02 leaves checkout leaking.** While `paymentUnreachable` is on, checkout opens a connection to `badAddress` per order and never closes it; turning the flag off stops new leaks, but goroutines and CPU stay high until checkout restarts, so `ContainerCpuHigh` fires after a revert and the next inject fails the baseline check. The evaluation suite works around it by restarting checkout after F02; `chaos revert F02` itself does not. Fix: restart checkout as part of reverting F02, and prompt the agent to consider a restart when the cause is already reverted but the symptom persists.
+- **Category ground truth for flag faults.** Most faults are a feature flag flipped on, so an agent that names the flag change (`config_or_flag_change`) is right about the cause even when the symptom is CPU, memory, latency or a backlog. The suite therefore accepts both the symptom category and `config_or_flag_change` for those scenarios (F02, F06, F07, F09, F11, F12, F14). A stricter benchmark would need faults that are not flag changes.
+- **Only one `bad_deploy` scenario.** The demo has no second service with a bad-environment fault that can be crafted without fabricating a configuration, so F10 is the only scenario for that category.
+- **Evaluation runs each scenario once.** The model is non-deterministic, so single runs give noisy per-scenario results and the ablations compare small samples. Fix: repeat each scenario several times and report spread.
+- **The judge is the same model as the agent.** DeepEval's faithfulness scores come from the same free OpenRouter model the agent uses, so the judge may share the agent's blind spots. Fix: judge with a different, stronger model for the published numbers.
+- **No replay mode or CI gate yet.** The plan's snapshot and replay modes (re-running the agent against recorded tool results, `oncall-mcp export-audit` already writes that format) and a CI gate built on them are deferred until the live results exist to validate them against.
+- **Faults that could not be used.** `adFailure` (about 3.6% errors, under the 5% alert threshold), `recommendationCacheFailure` (the alert flaps and never fires), and `failedReadinessProbe` (cart has no readiness probe, so Kubernetes never reacts), `cartFailure` (it only fails about 5% of cart's requests, under the alert threshold) and `productCatalogFailure` (it fails one product that is rarely requested, so no errors appear) were tried and dropped; see `docs/evals.md`.

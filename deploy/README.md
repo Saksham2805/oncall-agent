@@ -12,19 +12,19 @@ running them twice changes nothing.
 | `loki` | Log store (single binary) | `observability` | Helm |
 | `tempo` | Trace store + span metrics + service graph | `observability` | Helm |
 | `chaos-mesh` | Fault injection controller | `chaos-mesh` | Helm |
-| `alert-rules` | Alert rules for the target system | `observability` | `kubectl apply` |
+| `alert-rules` | Alert rules for the target system (error rate, latency, traffic spike, crash loops, OOM kills, CPU, Kafka consumer lag) | `observability` | `kubectl apply` |
 | `otel-demo` | Target microservice app (bundled backends disabled) | `otel-demo` | Helm |
 | `postgres` | Postgres 16 + pgvector, generated password in secret `oncall-db` | `oncall-system` | manifest |
 | `elasticmq` | SQS-compatible queues and dead-letter queues ([elasticmq.conf](components/elasticmq/elasticmq.conf)) | `oncall-system` | manifest |
 | `db-migrate` | Job: migrations + service catalog seed | `oncall-system` | manifest |
-| `tools` | Read-only MCP tools (metrics, logs, traces, Kubernetes, changes, runbooks); read-only RBAC on the target namespace | `oncall-system` | manifest |
-| `actions` | Write MCP tools (rollback, restart, scale, feature flag); the only identity that may change the target namespace | `oncall-system` | manifest |
+| `tools` | Read-only MCP tools (metrics, logs, traces, Kubernetes, changes, runbooks and past incidents); runbooks and postmortems are searched by meaning with a local embedding model baked into the image (about 330 MB of memory); read-only RBAC on the target namespace | `oncall-system` | manifest |
+| `actions` | Write MCP tools (rollback, restart, scale, feature flag); the only identity that may change the target namespace. Feature flags are written live through flagd-ui (`ONCALL_FLAGD_UI_URL`), so flagd notifies its clients; flagd is not restarted | `oncall-system` | manifest |
 | `gateway` | MCP gateway: TokenReview authentication, Cedar authorization, redaction, audit | `oncall-system` | manifest |
-| `agent` | Agent on the AgentCore Runtime contract (stub until Phase 4); ServiceAccount `agent` is its identity at the gateway | `oncall-system` | manifest |
+| `agent` | LangGraph investigation agent on the AgentCore Runtime contract; pauses for an operator's decision and resumes from its Postgres checkpoint; runs as a stub without model credentials; ServiceAccount `agent` is its identity at the gateway | `oncall-system` | manifest |
 | `ingest` | Alertmanager webhook receiver (bearer token in secret `oncall-ingest-token`) | `oncall-system` | manifest |
 | `correlator` | Alerts to incidents | `oncall-system` | manifest |
 | `dispatcher` | Agent tasks to agent invocations | `oncall-system` | manifest |
-| `control-api` | Incidents API, live updates (SSE), operator UI at `/` | `oncall-system` | manifest |
+| `control-api` | Incidents API, live updates (SSE), the approve / reject / ask decision endpoint (mints the approval token), operator UI at `/` | `oncall-system` | manifest |
 
 Install order is the table order. Versions of everything live in
 [versions.env](versions.env) and nowhere else. Helm components have `values.yaml`
@@ -34,9 +34,11 @@ components are plain manifests with two substituted variables, `${ONCALL_IMAGE}`
 
 ### The product image
 
-All product services run from one image (services + UI), built by
-`deploy/scripts/build-images.sh` (`make images`). The tag is derived from the image
-content, recorded in `deploy/local/app-image.env`, and loaded into the kind cluster. For
+All product services run from one image (services + UI + the embedding model, about 650 MB),
+built by `deploy/scripts/build-images.sh` (`make images`). The tag is derived from the image
+content, recorded in `deploy/local/app-image.env`, and loaded into the kind cluster. The
+evaluation package (`evals/`) and its dependencies (DeepEval) are deliberately not in the
+image: the Dockerfile syncs only the product packages. For
 another cluster, build with `ONCALL_IMAGE_REPO=<registry>/oncall-agent`, push the image,
 and deploy with `ONCALL_IMAGE=<registry>/oncall-agent:<tag>`.
 
@@ -45,8 +47,13 @@ and deploy with `ONCALL_IMAGE=<registry>/oncall-agent:<tag>`.
 Created on first install and never overwritten, so reinstalling keeps them stable:
 `oncall-db` (database password and URL), `oncall-ingest-token` (mirrored into
 `observability`, where Alertmanager mounts it) and `oncall-approval-key` (signs operator
-approvals; verified by the gateway and the actions server). `postgres/uninstall.sh` keeps the data
-volume and password; its header shows how to delete them.
+approvals: control-api mints a token when an operator approves, the gateway and the actions
+server verify it). `postgres/uninstall.sh` keeps the data volume and password; its header
+shows how to delete them.
+
+The agent's model key is not generated: put it in a local file and run
+`deploy/scripts/set-openrouter-key.sh` (secret `oncall-openrouter`), then
+`deploy/deploy.sh up agent`. Without it the agent runs as the stub.
 
 ## Prerequisites
 
@@ -109,7 +116,27 @@ uv run chaos baseline-check
 uv run chaos inject F01 --wait-alert        # then: uv run chaos revert F01 --wait-clear
 ```
 
-The injector uses the same target rules as the deploy scripts.
+The injector uses the same target rules as the deploy scripts. `chaos list` shows the 12
+catalogued faults; most are feature flags in the demo's flagd, one is a bad deployment
+(F10) and one is a Chaos Mesh pod-kill (F13). Reverting a flag fault does not clean up a
+process that was left in a bad state: after F02 (checkout keeps leaking connections) restart
+checkout before injecting again, or `inject` refuses on the baseline check.
+
+## Evaluation
+
+```bash
+deploy/scripts/port-forward.sh              # the runner reads incidents through control-api on :8090
+make eval-list
+make eval-live SCENARIOS=F01,F09 APPROVE=F01
+```
+
+The runner injects each fault, waits for the incident the real pipeline opens, rejects (or,
+for `APPROVE`, approves) the agent's proposal, scores it, and reverts the fault. It needs a
+clean baseline before each scenario, so a sweep is slow (about 8 minutes per scenario). See
+[../evals/README.md](../evals/README.md). To compare agent settings, change them on the
+deployment (`kubectl -n oncall-system set env deployment/agent ONCALL_MAX_CRITIC_LOOPS=0`)
+and unset the override afterwards (`... set env deployment/agent ONCALL_MAX_CRITIC_LOOPS-`);
+redeploying the component does not remove it.
 
 ## Calling tools by hand
 

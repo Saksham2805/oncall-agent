@@ -10,7 +10,7 @@ Diagrams use Mermaid and render on GitHub. Colours used throughout:
 
 - **green**: built and verified live
 - **amber**: designed here, not built yet
-- **grey, dashed**: running, but a stand-in that a later phase replaces (today: the stub agent)
+- **grey, dashed**: running, but a stand-in that a later phase replaces (none left: the stub agent is now only the fallback when no model key is configured)
 
 ---
 
@@ -21,11 +21,11 @@ The project has two halves, and only one of them exists so far.
 | Half | What it is | Status |
 |---|---|---|
 | **Testbed** | A realistic system that breaks in known ways, plus the monitoring that notices. This is the agent's environment and its exam. | **Done** (Phases 0 and 1) |
-| **Product** | The AI on-call engineer itself: turns alerts into incidents, investigates, proposes a fix, waits for approval, acts, verifies, writes the postmortem. | **Data plane, tools and gateway done** (Phases 2.2 and 3). The agent itself is still a stub; it is next. |
+| **Product** | The AI on-call engineer itself: turns alerts into incidents, investigates, proposes a fix, waits for approval, acts, verifies, writes the postmortem. | **Done through Phase 5** (data plane, tools, gateway, the LangGraph agent, approval, execution, verification, postmortems and memory). Evaluation (Phase 6) is in progress. |
 
-The AI part of the application (the agent) is not here yet. Everything built so far exists so the agent has
-something real to investigate and a recorded ground truth to be graded against. Without it, the
-agent could only be demoed on made-up data, and its accuracy could not be measured.
+The testbed exists so the agent has something real to investigate and a recorded ground truth to be
+graded against. Without it, the agent could only be demoed on made-up data, and its accuracy could not
+be measured. That grading is Phase 6; its first results are in [evals.md](evals.md).
 
 ### Progress by phase
 
@@ -36,17 +36,17 @@ agent could only be demoed on made-up data, and its accuracy could not be measur
 | **2.1** | **System design (this document)** | ✅ accepted |
 | 2.2 | Data plane: Postgres, queue, `ingest`, `correlator`, `dispatcher`, `control-api`, minimal read-only UI | ✅ done, live-verified |
 | 3 | Tool servers (MCP) and tool gateway with Cedar authorization | ✅ done, live-verified |
-| 4 | **The agent** (LangGraph investigation graph) | ⬜ |
-| 5 | Approval in the UI, actions, recovery verification, postmortem, memory | ⬜ |
-| 6 | Evaluation: fault benchmark, ablations, CI gate | ⬜ |
-| 7 | Full UI (postmortems, audit, evals), Slack approvals, hardening | ⬜ |
+| 4 | **The agent** (LangGraph investigation graph) | ✅ done, live-verified |
+| 5 | Approval in the UI, actions, recovery verification, postmortem, memory (semantic search over runbooks and postmortems) | ✅ done, live-verified |
+| 6 | Evaluation: fault benchmark, ablations, CI gate | 🔶 in progress: live runner, scorers and DeepEval judge built; baseline run (12 scenarios); ablations, replay mode and CI gate remain |
+| 7 | Full UI (postmortems, audit, evals), Slack approvals, hardening | ⬜ (the incident page already shows the investigation as structured cards, the approval controls and the postmortem) |
 | 8 | AWS (Bedrock + AgentCore) | ⬜ |
 | 9 | Portfolio: README, demo video, write-up | ⬜ |
 
-Roughly 6 of 14 planned weeks are done. Counted by components: all 12 testbed components are
-built; of the 12 product components, 10 are built (ingest, queues, correlator, Postgres,
-dispatcher, control-api, minimal UI, tool servers, actions server, gateway), the agent runs
-as a stub, and the eval harness is not started.
+Roughly 8 of 14 planned weeks are done. Counted by components: all 12 testbed components are
+built; all 12 product components are built (ingest, queues, correlator, Postgres, dispatcher,
+control-api, UI, tool servers, actions server, gateway, the agent), and the eval harness is built
+and has produced a first baseline (replay mode and the CI gate are not).
 
 ---
 
@@ -86,7 +86,7 @@ flowchart LR
     COR["correlator"]:::done
     DB[("Postgres<br/>+ pgvector")]:::done
     DIS["dispatcher"]:::done
-    AGENT["agent<br/>stub today, LangGraph in Phase 4"]:::temp
+    AGENT["agent<br/>LangGraph, pauses for approval"]:::done
     GW["tool gateway<br/>Cedar + redaction + audit"]:::done
     TOOLS["read-only tools<br/>metrics, logs, traces, k8s,<br/>changes, knowledge"]:::done
     ACT["actions server<br/>write, approval-bound"]:::done
@@ -241,9 +241,9 @@ sequenceDiagram
 | **ingest** | Accept Alertmanager webhooks: verify, normalize, fingerprint, store, enqueue | HTTP webhook | `alerts` rows, `alerts.fifo` messages | none (stateless) | 2.2 |
 | **queues** | Decouple stages; absorb alert storms; per-incident ordering; dead-letter queues | messages | messages | ElasticMQ (local), SQS (AWS) | 2.2 |
 | **correlator** | Group alerts into incidents by time window and service dependencies; manage incident lifecycle | `alerts.fifo` | `incidents` rows, `agent-tasks.fifo` | Postgres | 2.2 |
-| **dispatcher** | Pull agent tasks, invoke the agent (start / resume / follow-up) | `agent-tasks.fifo` | HTTP calls to agent | none | 2.2 (stub agent), 4 (real) |
+| **dispatcher** | Pull agent tasks, invoke the agent (start / resume / follow-up) | `agent-tasks.fifo` | HTTP calls to agent | none | 2.2 (stub agent), 4 (real), 5 (resume and follow-up) |
 | **Postgres + pgvector** | System of record: alerts, incidents, evidence, audit, approvals, postmortems; vector memory; agent checkpoints | SQL | SQL | persistent volume (local), RDS (AWS) | 2.2 |
-| **control-api** | REST for incidents and approvals; SSE live timeline; mints signed approval tokens | HTTP, Postgres `NOTIFY` | JSON, SSE, `resume` tasks | none | 2.2 (read), 5 (approvals) |
+| **control-api** | REST for incidents and approvals; SSE live timeline; mints signed approval tokens | HTTP, Postgres `NOTIFY` | JSON, SSE, `resume` tasks | none | 2.2 (read), 5 (approvals, done) |
 | **tool servers** | Read-only MCP tools over Prometheus, Loki, Tempo, Kubernetes API, change log, runbooks | MCP calls | structured, size-limited results | none | 3 |
 | **actions server** | Write tools: rollback, restart, scale, set flag. Dry-run first. Separate identity and RBAC | MCP calls + approval token | changes to the demo app | none | 3 (dry-run), 5 (execute) |
 | **tool gateway** | Single MCP entry point: identity, Cedar authorization, redaction (PII, secrets), audit log | MCP calls from agent | forwarded calls, `tool_calls` rows | none | 3 |
@@ -298,7 +298,7 @@ flowchart TB
       PG["postgres + pgvector"]:::done
       COR2["correlator"]:::done
       DIS2["dispatcher"]:::done
-      AG2["agent (stub)"]:::temp
+      AG2["agent"]:::done
       GW2["gateway"]:::done
       TL2["tools<br/>SA: read-only"]:::done
       AC2["actions<br/>SA: write on otel-demo"]:::done
@@ -653,7 +653,7 @@ Why this order: each step is testable on its own against the live testbed.
 6. `dispatcher`: consumes tasks, calls a stub agent that just records "invoked".
 7. `control-api`: incidents list/detail and SSE.
 8. Minimal UI (Next.js, TypeScript): incident list and incident detail with alerts and a live
-   timeline over SSE. Read-only; the approve / reject / ask buttons arrive in Phase 5.
+   timeline over SSE. Read-only at first; the approve / reject / ask controls arrived in Phase 5.
 9. Dockerfiles for each service, deploy components for each, Alertmanager pointed at `ingest`,
    `alert-echo` removed.
 10. Tests: unit, integration with real Postgres and ElasticMQ (testcontainers), alert-storm load
