@@ -42,10 +42,10 @@ spec:
 
         - alert: FrontendTrafficSpike
           expr: |
-            sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[1m]))
+            sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[2m]))
               > 3 * sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[30m] offset 5m))
             and
-            sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[1m])) > 2
+            sum(rate(traces_span_metrics_calls_total{service_name="frontend-proxy", span_kind="SPAN_KIND_SERVER"}[2m])) > 2
           for: 1m
           labels: {severity: warning, service_name: frontend-proxy}
           annotations:
@@ -106,7 +106,7 @@ spec:
       interval: 15s
       rules:
         - alert: KafkaConsumerLagHigh
-          expr: sum by (group, topic) (kafka_consumer_group_lag) > 100
+          expr: sum by (group, topic) (kafka_consumer_group_lag_ratio) > 100
           for: 2m
           labels: {severity: warning, service_name: kafka}
           annotations:
