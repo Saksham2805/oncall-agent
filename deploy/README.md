@@ -134,8 +134,8 @@ The runner injects each fault, waits for the incident the real pipeline opens, r
 for `APPROVE`, approves) the agent's proposal, scores it, and reverts the fault. It needs a
 clean baseline before each scenario, so a sweep is slow (about 8 minutes per scenario). See
 [../evals/README.md](../evals/README.md). To compare agent settings, change them on the
-deployment (`kubectl -n oncall-system set env deployment/agent ONCALL_MAX_CRITIC_LOOPS=0`)
-and unset the override afterwards (`... set env deployment/agent ONCALL_MAX_CRITIC_LOOPS-`);
+deployment (`kubectl -n oncall-system set env deployment/agent ONCALL_CRITIC_ENABLED=false`)
+and unset the override afterwards (`... set env deployment/agent ONCALL_CRITIC_ENABLED-`);
 redeploying the component does not remove it.
 
 ## Calling tools by hand

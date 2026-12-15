@@ -333,7 +333,7 @@ flowchart TD
   FAN --> IM["metrics"] & IL["logs"] & IT["traces"] & IK["kubernetes"] & IC["changes"]
   IM & IL & IT & IK & IC --> SY["synthesize<br/>LLM: number the verified evidence E1..En,<br/>rank hypotheses citing it"]
   SY --> CR{"critic<br/>LLM: is the top hypothesis supported?"}
-  CR -- "gaps (once)" --> GAP{{"targeted follow-up:<br/>one branch per gap"}}
+  CR -- "gaps (first review only)" --> GAP{{"targeted follow-up:<br/>one branch per gap"}}
   GAP --> SY
   CR -- accepted --> RE["recommend<br/>LLM: pick one action, then<br/>preview it as a dry run"]
   RE -- "nothing to do,<br/>invalid, or already set" --> FIN
@@ -363,7 +363,7 @@ clearly marked partial report, so a brief blip costs about one step.
 | triage | reads the incident and the context; picks the domains and the services to focus on. The `changes` domain is always added; if triage fails, all domains run | `TriagePlan` (`submit_plan`) |
 | investigate ×N | one per domain, in parallel; the model calls up to 6 of its domain's tools and returns evidence, each item quoting a tool result | `Findings` (`submit_findings`) |
 | synthesize | numbers all verified evidence E1..En; the model ranks hypotheses, each naming a root-cause service, a category and the evidence it rests on | `Synthesis` (`submit_synthesis`) |
-| critic | reviews the top hypothesis against its evidence; may send up to 3 targeted questions back to investigators, once | `CriticVerdict` (`submit_verdict`) |
+| critic | reviews the top hypothesis against its evidence; the first time it may send up to 3 targeted questions back to investigators. After that follow-up round it runs a **final review** that can only accept or raise concerns; concerns do not block the proposal but are shown to the operator with it. Each verdict records what happened (`accepted`, `gaps`, `concerns`, `skipped`, `disabled`), so a review that did not run is never shown as accepted | `CriticVerdict`, then `FinalVerdict` (`submit_verdict`) |
 | recommend | the model picks one remediation from the write tools; the graph previews it as a dry run through the gateway | `ActionChoice` (`submit_action`) |
 | await_decision | sets `awaiting_approval` and pauses (LangGraph `interrupt`) | — |
 | execute | runs the approved action with `dry_run: false` and the approval token | — |
@@ -425,7 +425,7 @@ measured separately, by the evaluation's faithfulness judge.
 | tool calls per investigation | 60 | same (recovery checks do not count) |
 | cost per investigation | $0.50 | same |
 | tool calls per investigator | 6 | further calls in that step are refused |
-| critic follow-up rounds | 1 | the critic accepts |
+| critic follow-up rounds | 1 | the next review is a final review: accept or raise concerns, no more rounds |
 | wall time per invocation | 600 s | run marked timed out, incident to monitoring |
 | verify | 180 s, polled every 20 s, error ratio at most 2% | not recovered |
 | fix attempts | 2 | no more retries |
@@ -781,7 +781,7 @@ separate tables: they are the JSON payloads of the timeline events and the agent
 | the same incident's start task is sent twice | deduplicated by `{incident}:start` and the `start_enqueued_at` stamp |
 | agent pod dies mid-investigation | the task is redelivered (after the 900 s visibility timeout) and the run resumes from its last checkpoint |
 | a task keeps failing | after 3 deliveries it goes to the dead-letter queue (and the incident stays in its status: a known gap) |
-| the model refuses or returns invalid output | the step retries; if it still fails, triage falls back to all domains, an investigator is skipped, the critic accepts, or the run ends as partial |
+| the model refuses or returns invalid output | the step retries; if it still fails, triage falls back to all domains, an investigator is skipped, the review is marked skipped (not accepted), or the run ends as partial |
 | budget, rate limit or daily quota exhausted | the run ends with a partial report saying which |
 | alerts clear while investigating | the run stops at the next step boundary (flapping alerts cost about one step) |
 | the incident is merged mid-run | same: the run stops |

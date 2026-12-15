@@ -194,7 +194,10 @@ catches every overreach.
 
 Planned, one lever at a time against the baseline, on a subset of scenarios:
 
-- **Review loop off:** `ONCALL_MAX_CRITIC_LOOPS=0` on the agent (no critic call, no follow-up round).
+- **Review off:** `ONCALL_CRITIC_ENABLED=false` on the agent (no critic call, no follow-up round).
+  The baseline above was run before the final review existed: in 6 of its 12 runs the critic asked
+  for a follow-up round and the answer after it was accepted without being reviewed again. The
+  critic now reviews that answer for real, so the baseline should be rerun before comparing.
 - **Semantic memory off:** `ONCALL_EMBEDDING_MODEL=` (empty) on the tools service, so runbook and
   past-incident search falls back to keywords.
 
