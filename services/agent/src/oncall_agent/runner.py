@@ -135,6 +135,7 @@ async def run_investigation(
             recorder=recorder,
             max_tool_calls_per_investigator=settings.max_tool_calls_per_investigator,
             max_critic_loops=settings.max_critic_loops,
+            critic_enabled=settings.critic_enabled,
             verify_timeout_s=settings.verify_timeout_s,
             verify_poll_s=settings.verify_poll_s,
             verify_error_ratio_max=settings.verify_error_ratio_max,

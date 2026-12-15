@@ -86,6 +86,18 @@ class CriticVerdict(Strict):
     )
 
 
+class FinalVerdict(Strict):
+    """The last review: no further investigation can run, so there are no gaps to ask about."""
+
+    accept: bool = Field(
+        description="True if the top hypothesis is well supported by its cited evidence"
+    )
+    problems: list[str] = Field(
+        default_factory=list,
+        description="If not accepted: what the evidence does not support, for the operator",
+    )
+
+
 class ActionChoice(Strict):
     action: ActionType
     arguments: dict[str, str | int] = Field(

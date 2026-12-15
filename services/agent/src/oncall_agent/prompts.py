@@ -100,6 +100,17 @@ hypothesis is well supported. Otherwise list at most three gaps, each a precise 
 for one investigator. Do not call tools."""
 )
 
+CRITIC_FINAL = (
+    COMMON
+    + """
+
+Your job now: the final review. The investigation has already had its follow-up round and will \
+not run again, so do not ask for more evidence. Check that the top hypothesis follows from its \
+cited evidence and that the root cause is the origin rather than a symptom. Accept when it is \
+well supported. Otherwise do not accept, and state each problem precisely: an operator reads \
+them before approving a fix. Do not call tools."""
+)
+
 RECOMMEND = (
     COMMON
     + """

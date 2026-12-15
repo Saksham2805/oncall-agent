@@ -73,9 +73,16 @@ def tool_use(id_: str, name: str, payload: dict) -> dict:
 class ScriptedLLM:
     """Answers like a well-behaved model. `bad_excerpt` makes investigators misquote."""
 
-    def __init__(self, bad_excerpt: bool = False, fail_synthesis_once: bool = False) -> None:
+    def __init__(
+        self,
+        bad_excerpt: bool = False,
+        fail_synthesis_once: bool = False,
+        critic_verdicts: list[dict | Exception] | None = None,
+    ) -> None:
         self.bad_excerpt = bad_excerpt
         self.fail_synthesis_once = fail_synthesis_once
+        self.critic_verdicts = list(critic_verdicts or [])  # one per critic call, else accept
+        self.critic_systems: list[str] = []
         self.calls: list[str] = []
 
     async def create(
@@ -115,7 +122,11 @@ class ScriptedLLM:
                      "confidence": 0.1, "supporting": ["E42"]},
                 ]})])  # fmt: skip
         if node == "critic":
-            return Reply("tool_use", [tool_use("k1", "submit_verdict", {"accept": True})])
+            self.critic_systems.append(system)
+            verdict = self.critic_verdicts.pop(0) if self.critic_verdicts else {"accept": True}
+            if isinstance(verdict, Exception):
+                raise verdict
+            return Reply("tool_use", [tool_use("k1", "submit_verdict", verdict)])
         if node == "recommend":
             return Reply("tool_use", [tool_use("r1", "submit_action", {
                 "action": "set_feature_flag", "arguments": {"flag": "paymentFailure", "variant": "off"},
@@ -173,11 +184,13 @@ INCIDENT = {
 
 def run(llm: ScriptedLLM, toolbox: FakeToolbox, recorder: FakeRecorder, budget: Budget | None = None,
         saver: InMemorySaver | None = None, thread: str = "t", resume: bool = False,
-        resume_with: dict | None = None, max_fix_attempts: int = 2) -> dict:  # fmt: skip
+        resume_with: dict | None = None, max_fix_attempts: int = 2,
+        critic_enabled: bool = True) -> dict:  # fmt: skip
     graph = build_graph().compile(checkpointer=saver or InMemorySaver())
     deps = Deps(llm=llm, toolbox=toolbox, recorder=recorder,  # pyright: ignore[reportArgumentType]
                 budget=budget or Budget(max_llm_calls=40, max_tool_calls=60, max_cost_usd=1.0),
-                verify_timeout_s=0, verify_poll_s=0, max_fix_attempts=max_fix_attempts)  # fmt: skip
+                verify_timeout_s=0, verify_poll_s=0, max_fix_attempts=max_fix_attempts,
+                critic_enabled=critic_enabled)  # fmt: skip
     config: RunnableConfig = {"configurable": {"thread_id": thread}}
     if resume_with is not None:
         graph_input = Command(resume=resume_with)
@@ -509,3 +522,63 @@ def test_a_fix_that_would_change_nothing_is_not_put_up_for_approval() -> None:
     assert report["proposal"]["status"] == "none"
     assert report["proposal"]["reason"] == "set_feature_flag would change nothing: already set"
     assert "awaiting_approval" not in [s for s, _ in recorder.statuses]
+
+
+# ------------------------------------------------------------------ review
+GAPS = {
+    "accept": False,
+    "problems": ["no trace shows the origin"],
+    "gaps": [{"domain": "traces", "question": "Which span fails first?"}],
+}
+
+
+def verdicts(recorder: FakeRecorder) -> list[dict]:
+    return [p for t, p in recorder.events if t == "critic_verdict"]
+
+
+def test_after_the_follow_up_round_the_critic_really_reviews_the_final_answer() -> None:
+    llm, recorder = ScriptedLLM(critic_verdicts=[GAPS, {"accept": True}]), FakeRecorder()
+    state = run(llm, FakeToolbox(), recorder)
+
+    first, final = verdicts(recorder)
+    assert (first["outcome"], first["final"]) == ("gaps", False)
+    assert (final["outcome"], final["final"]) == ("accepted", True)
+    assert llm.calls.count("critic") == 2  # the second verdict is a model call, not a default
+    assert "final review" in llm.critic_systems[1] and "final review" not in llm.critic_systems[0]
+    assert {f["round"] for f in state["findings"]} == {0, 1}  # exactly one follow-up round
+
+
+def test_a_final_review_with_concerns_still_proposes_and_reports_the_concerns() -> None:
+    concerns = {"accept": False, "problems": ["the flag change is not shown to precede the errors"]}
+    llm, recorder = ScriptedLLM(critic_verdicts=[GAPS, concerns]), FakeRecorder()
+    saver = InMemorySaver()
+    run(llm, FakeToolbox(), recorder, saver=saver)
+
+    final = verdicts(recorder)[-1]
+    assert (final["outcome"], final["final"], final["gaps"]) == ("concerns", True, [])
+    assert "action_proposed" in [t for t, _ in recorder.events]  # the operator still decides
+
+    state = run(llm, FakeToolbox(), recorder, saver=saver, resume_with={"action": "reject"})
+    assert state["report"]["review"] == {
+        "outcome": "concerns",
+        "final": True,
+        "problems": ["the flag change is not shown to precede the errors"],
+    }
+
+
+def test_a_review_that_fails_is_reported_as_skipped_not_accepted() -> None:
+    from oncall_agent.llm import RefusalError
+
+    recorder = FakeRecorder()
+    run(ScriptedLLM(critic_verdicts=[RefusalError("refused")]), FakeToolbox(), recorder)
+    (verdict,) = verdicts(recorder)
+    assert verdict["outcome"] == "skipped" and verdict["problems"] == ["refused"]
+
+
+def test_with_the_critic_disabled_no_review_runs() -> None:
+    llm, recorder = ScriptedLLM(critic_verdicts=[GAPS]), FakeRecorder()
+    run(llm, FakeToolbox(), recorder, critic_enabled=False)
+    assert "critic" not in llm.calls
+    (verdict,) = verdicts(recorder)
+    assert verdict["outcome"] == "disabled"
+    assert "action_proposed" in [t for t, _ in recorder.events]

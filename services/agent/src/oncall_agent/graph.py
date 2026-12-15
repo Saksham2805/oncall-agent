@@ -52,6 +52,7 @@ from oncall_agent.schemas import (
     DOMAINS,
     ActionChoice,
     CriticVerdict,
+    FinalVerdict,
     Findings,
     Postmortem,
     Synthesis,
@@ -76,6 +77,7 @@ class Deps:
     recorder: Recorder
     max_tool_calls_per_investigator: int = 6
     max_critic_loops: int = 1
+    critic_enabled: bool = True
     verify_timeout_s: int = 180
     verify_poll_s: int = 20
     verify_error_ratio_max: float = 0.02
@@ -336,32 +338,44 @@ def enforce_citations(synthesis: Synthesis, known: set[str]) -> Synthesis:
 
 
 async def critic(state: State, runtime: Runtime[Deps]) -> State:
+    """Reviews the ranked hypotheses. Until the follow-up limit it may send targeted questions
+    back to investigators; after it, a final review that can only accept or raise concerns.
+    Concerns do not stop the proposal: they are shown to the operator who approves it.
+
+    `outcome` says what actually happened, so a review that did not run is never shown as an
+    acceptance: accepted, gaps, concerns, skipped (the review failed) or disabled."""
     deps = runtime.context
     if stopped := await _stopped(deps):
         return stopped
-    if state.get("loops", 0) >= deps.max_critic_loops:
-        verdict = CriticVerdict(accept=True, problems=["review loop limit reached"], gaps=[])
+    final = state.get("loops", 0) >= deps.max_critic_loops
+    if not deps.critic_enabled:
+        verdict, outcome = CriticVerdict(accept=True, problems=[], gaps=[]), "disabled"
     else:
         task = f"Hypotheses:\n{_dump(state['synthesis'])}\n\nEvidence:\n{_dump(state['evidence'])}"
         try:
             step = await run_step(
                 llm=deps.llm,
                 node="critic",
-                system=prompts.CRITIC,
+                system=prompts.CRITIC_FINAL if final else prompts.CRITIC,
                 task=task,
-                output=CriticVerdict,
+                output=FinalVerdict if final else CriticVerdict,
                 submit_name="submit_verdict",
                 toolbox=None,
                 tool_names=[],
                 max_tool_calls=0,
                 budget=deps.budget,
             )
-            verdict = step.output
+            out = step.output
+            verdict = CriticVerdict(
+                accept=out.accept, problems=out.problems, gaps=getattr(out, "gaps", [])
+            )
+            outcome = "accepted" if verdict.accept else ("gaps" if verdict.gaps else "concerns")
         except STOPPING as exc:
-            verdict = CriticVerdict(accept=True, problems=[f"review skipped: {exc}"], gaps=[])
-    await deps.recorder.event("critic_verdict", verdict.model_dump())
-    loops = state.get("loops", 0) + (0 if verdict.accept or not verdict.gaps else 1)
-    return {"verdict": verdict.model_dump(), "loops": loops}
+            verdict, outcome = CriticVerdict(accept=True, problems=[str(exc)], gaps=[]), "skipped"
+    record = {**verdict.model_dump(), "final": final, "outcome": outcome}
+    await deps.recorder.event("critic_verdict", record)
+    loops = state.get("loops", 0) + (1 if outcome == "gaps" else 0)
+    return {"verdict": record, "loops": loops}
 
 
 async def recommend(state: State, runtime: Runtime[Deps]) -> State:
@@ -616,6 +630,9 @@ async def finalize(state: State, runtime: Runtime[Deps]) -> State:
         "proposal": proposal,
         "action_outcome": outcome,
         "postmortem": state.get("postmortem"),
+        "review": {
+            k: (state.get("verdict") or {}).get(k) for k in ("outcome", "final", "problems")
+        },
         "evidence_count": len(state.get("evidence") or []),
         "spend": deps.budget.snapshot(),
     }

@@ -55,7 +55,10 @@ class AgentSettings(DataPlaneSettings):
     max_tool_calls: int = 60
     max_cost_usd: float = 0.50
     max_tool_calls_per_investigator: int = 6
+    # Follow-up rounds the critic may request; the review after the last one is a final review
+    # that can only accept or raise concerns. critic_enabled=False skips reviewing altogether.
     max_critic_loops: int = 1
+    critic_enabled: bool = True
     wall_time_s: int = 600
 
     # After an approved fix runs: how long and how often to check that it worked, and how
