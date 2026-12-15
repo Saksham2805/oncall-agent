@@ -306,9 +306,21 @@ async def synthesize(state: State, runtime: Runtime[Deps]) -> State:
         {
             "hypotheses": [h.model_dump() for h in synthesis.hypotheses[:3]],
             "timeline": synthesis.timeline,
+            "evidence": [_evidence_view(e) for e in evidence],
         },
     )
     return {"evidence": evidence, "synthesis": synthesis.model_dump()}
+
+
+def _evidence_view(item: dict[str, Any]) -> dict[str, Any]:
+    """What a reader needs to check a citation (E12) without the tool results themselves."""
+    return {
+        "id": item["id"],
+        "domain": item["domain"],
+        "service": item.get("service"),
+        "claim": item["claim"],
+        "excerpt": item["excerpt"][:400],
+    }
 
 
 def enforce_citations(synthesis: Synthesis, known: set[str]) -> Synthesis:

@@ -346,6 +346,16 @@ def test_verify_checks_the_callers_when_the_root_cause_has_no_traffic() -> None:
     assert len(polls) == 2 and state["report"]["spend"]["tool_calls"] == len(toolbox.calls) - 2
 
 
+def test_the_ranking_event_carries_the_evidence_its_citations_point_to() -> None:
+    recorder = FakeRecorder()
+    run(ScriptedLLM(), FakeToolbox(), recorder)
+    ranked = next(p for t, p in recorder.events if t == "hypotheses_ranked")
+    by_id = {e["id"]: e for e in ranked["evidence"]}
+    cited = ranked["hypotheses"][0]["supporting"]
+    assert cited and all(i in by_id for i in cited)
+    assert by_id[cited[0]]["excerpt"] and by_id[cited[0]]["claim"]
+
+
 def test_citations_of_unknown_evidence_are_dropped() -> None:
     state = run(ScriptedLLM(), FakeToolbox(), FakeRecorder())
     hypotheses = state["synthesis"]["hypotheses"]
