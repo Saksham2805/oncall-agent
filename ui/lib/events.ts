@@ -105,6 +105,7 @@ export interface Report {
   proposal?: Proposal | null;
   action_outcome?: string;
   postmortem?: Postmortem | null;
+  review?: { outcome?: string | null; final?: boolean | null; problems?: string[] | null } | null;
   evidence_count?: number;
   spend?: { llm_calls?: number; tool_calls?: number; tokens_in?: number; tokens_out?: number; cost_usd?: number };
 }
@@ -132,6 +133,29 @@ export function roundLabel(round: number): string {
   if (round >= 100) return "Operator question";
   return `Follow-up ${round}`;
 }
+
+export type ReviewOutcome = "accepted" | "gaps" | "concerns" | "skipped" | "disabled" | "not re-reviewed";
+
+/** What a review actually did. Runs recorded before `outcome` existed auto-accepted after the
+ * follow-up round without calling the critic; those say so instead of "accepted". */
+export function reviewOutcome(payload: Record<string, unknown>): ReviewOutcome {
+  const outcome = str(payload.outcome);
+  if (outcome) return outcome as ReviewOutcome;
+  const problems = list(payload.problems);
+  if (problems.includes("review loop limit reached")) return "not re-reviewed";
+  if (problems.some((p) => p.startsWith("review skipped"))) return "skipped";
+  if (payload.accept === true) return "accepted";
+  return gaps(payload).length ? "gaps" : "concerns";
+}
+
+export const REVIEW_LABELS: Record<ReviewOutcome, { label: string; tone: string }> = {
+  accepted: { label: "accepted", tone: "ok" },
+  gaps: { label: "more evidence needed", tone: "warn" },
+  concerns: { label: "concerns", tone: "bad" },
+  skipped: { label: "not reviewed: review failed", tone: "neutral" },
+  disabled: { label: "review off", tone: "neutral" },
+  "not re-reviewed": { label: "not re-reviewed (follow-up limit)", tone: "neutral" },
+};
 
 export const pct = (value: number) => `${Math.round(value * 100)}%`;
 export const humanize = (value: string) => value.replaceAll("_", " ");

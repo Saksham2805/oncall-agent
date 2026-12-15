@@ -401,3 +401,9 @@ textarea.input { resize: vertical; min-height: 64px; }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btn-primary { border-color: transparent; background: var(--accent-grad); color: #fff; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent-1) 35%, transparent); }
 .btn-ghost { background: transparent; color: var(--accent); border-color: transparent; }
+
+.concerns {
+  padding: 10px 12px; border-radius: 11px; display: grid; gap: 6px;
+  background: var(--bad-soft); border: 1px solid color-mix(in srgb, var(--bad) 30%, var(--border));
+  --stage: var(--bad);
+}

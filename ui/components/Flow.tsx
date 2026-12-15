@@ -10,6 +10,8 @@ import {
   type Postmortem,
   type Proposal,
   roundLabel,
+  REVIEW_LABELS,
+  reviewOutcome,
   STAGE_LABELS,
   stageOf,
   str,
@@ -241,14 +243,19 @@ function HypothesesCard({ payload, stage }: P) {
 }
 
 function CriticCard({ payload, stage }: P) {
-  const accepted = payload.accept === true;
-  const problems = list(payload.problems);
+  const outcome = reviewOutcome(payload);
+  const { label, tone } = REVIEW_LABELS[outcome];
+  const accepted = outcome === "accepted";
+  const problems = list(payload.problems).filter((p) => p !== "review loop limit reached");
   const gs = gaps(payload);
   return (
     <article className="card">
-      <CardHead stage={stage} title="Review">
-        {accepted ? <Chip tone="ok">accepted</Chip> : <Chip tone="warn">more evidence needed</Chip>}
+      <CardHead stage={stage} title={payload.final === true ? "Final review" : "Review"}>
+        <Chip tone={tone}>{label}</Chip>
       </CardHead>
+      {outcome === "concerns" && payload.final === true && (
+        <p className="muted small">No further investigation runs; these concerns are shown to the operator with the proposal.</p>
+      )}
       {problems.length > 0 && <ClampedList items={problems} visible={2} />}
       {gs.length > 0 && (
         <ul className="gaps">

@@ -8,7 +8,7 @@ import { ActionSummary, Flow, PostmortemSections } from "@/components/Flow";
 import { ConnectionPill, SeverityDot, StatusBadge } from "@/components/StatusBadge";
 import { Chip, Label, Meter } from "@/components/ui";
 import { fetchIncident, postDecision, type IncidentDetail, type IncidentStatus, type IncidentSummary, type TimelineEvent } from "@/lib/api";
-import { humanize, pct, type Proposal, type Report, STAGE_LABELS, stageOf } from "@/lib/events";
+import { humanize, list, pct, type Proposal, type Report, reviewOutcome, STAGE_LABELS, stageOf } from "@/lib/events";
 import { formatDuration, formatTime } from "@/lib/format";
 import { useEventSource } from "@/lib/useEventSource";
 
@@ -124,7 +124,9 @@ function Stat({ label, value }: { label: string; value: string }) {
 function Headline({ detail, report, incidentId }: { detail: IncidentDetail; report?: Report; incidentId: string }) {
   const proposed = [...detail.events].reverse().find((e) => e.type === "action_proposed");
   if (detail.status === "awaiting_approval" && proposed) {
-    return <DecisionPanel incidentId={incidentId} proposal={proposed.payload as Proposal} />;
+    const review = [...detail.events].reverse().find((e) => e.type === "critic_verdict");
+    const concerns = review && reviewOutcome(review.payload) === "concerns" ? list(review.payload.problems) : [];
+    return <DecisionPanel incidentId={incidentId} proposal={proposed.payload as Proposal} concerns={concerns} />;
   }
   // Running: the incident is active and something happened after the last finished run
   // (a first run, or a new round after an operator question or a failed fix).
@@ -192,6 +194,19 @@ function ResultCard({ report: r }: { report: Report }) {
         </div>
       )}
 
+      {r.review?.outcome === "concerns" && (r.review.problems ?? []).length > 0 && (
+        <div className="hero-block">
+          <div className="hero-block-head">
+            <Label>Review</Label>
+            <Chip tone="bad">concerns</Chip>
+          </div>
+          <ul className="bullets">
+            {(r.review.problems ?? []).map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {r.postmortem && (
         <div className="hero-block">
           <Label>Postmortem</Label>
@@ -214,7 +229,7 @@ function ResultCard({ report: r }: { report: Report }) {
   );
 }
 
-function DecisionPanel({ incidentId, proposal }: { incidentId: string; proposal: Proposal }) {
+function DecisionPanel({ incidentId, proposal, concerns }: { incidentId: string; proposal: Proposal; concerns: string[] }) {
   const [actor, setActor] = useState("");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState<"approve" | "reject" | "ask" | null>(null);
@@ -252,6 +267,16 @@ function DecisionPanel({ incidentId, proposal }: { incidentId: string; proposal:
         <Chip tone="wait">awaiting your decision</Chip>
       </div>
       <ActionSummary proposal={proposal} />
+      {concerns.length > 0 && (
+        <div className="concerns">
+          <Label>The final review was not convinced</Label>
+          <ul className="bullets">
+            {concerns.map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="decision-form">
         <input className="input" placeholder="Your name" value={actor} onChange={(e) => setActor(e.target.value)} disabled={submitting !== null} />
         <textarea
