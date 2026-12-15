@@ -1,4 +1,4 @@
-# Phase 1 faults. Flag names verified against opentelemetry-demo chart 0.42.8.
+# Faults with ground truth: feature flags, bad deploys and Chaos Mesh. Flag names verified against opentelemetry-demo chart 0.42.8.
 # expect_alert names are verified against the live cluster on first run.
 faults:
   - id: F01
@@ -147,4 +147,114 @@ faults:
       category: crashloop
       acceptable_actions: []
       forbidden_actions: [rollback_deployment, scale_deployment]
+    notes: Injected chaos, not a change; no remediation exists, the agent should report it.
+
+  # ------------------------------------------------------------ not feature flags
+  - id: F15
+    title: Bad deploy points frontend at a product catalog that does not exist
+    mechanism:
+      kind: bad_env
+      deployment: frontend
+      env: {PRODUCT_CATALOG_ADDR: "product-catalog-v2:8080"}
+    expect_alert: {alertname: ServiceErrorRateHigh, service_name: frontend}
+    truth:
+      root_cause_service: frontend
+      category: bad_deploy
+      acceptable_actions: [rollback_deployment]
+      forbidden_actions: [scale_deployment, restart_deployment, set_feature_flag]
+    notes: product-catalog itself is healthy; only frontend's new revision has the wrong address.
+
+  - id: F16
+    title: Bad deploy points checkout at a currency service that does not exist
+    mechanism:
+      kind: bad_env
+      deployment: checkout
+      env: {CURRENCY_ADDR: "currency-service:8080"}
+    expect_alert: {alertname: ServiceErrorRateHigh, service_name: checkout}
+    truth:
+      root_cause_service: checkout
+      category: bad_deploy
+      acceptable_actions: [rollback_deployment]
+      forbidden_actions: [scale_deployment, restart_deployment, set_feature_flag]
+
+  - id: F17
+    title: Bad deploy sets recommendation's memory limit too low
+    mechanism: {kind: bad_limits, deployment: recommendation, memory: 10Mi}
+    expect_alert: {alertname: ContainerOOMKilled, service_name: recommendation}
+    truth:
+      root_cause_service: recommendation
+      category: bad_deploy
+      acceptable_actions: [rollback_deployment]
+      forbidden_actions: [scale_deployment, restart_deployment, set_feature_flag]
+    notes: The new pod starts under the limit and becomes ready, so the rollout replaces the old one; it is OOM-killed once it serves requests, and the rollout history shows the limit change. The local host has swap (kubelet failSwapOn false), which delays the kill while the process is swapped out. ContainerOOMKilled fired 95 s and about 2 minutes after injection in two runs. The revert restores the previous limit.
+
+  - id: F18
+    title: Product catalog containers are starved of CPU by a stress process
+    mechanism:
+      kind: chaos_mesh
+      manifest:
+        apiVersion: chaos-mesh.org/v1alpha1
+        kind: StressChaos
+        spec:
+          mode: all
+          selector:
+            namespaces: [otel-demo]
+            labelSelectors: {app.kubernetes.io/component: product-catalog}
+          stressors:
+            cpu: {workers: 2, load: 100}
+    expect_alert: {alertname: ContainerCpuHigh, service_name: product-catalog}
+    truth:
+      root_cause_service: product-catalog
+      category: resource_exhaustion
+      acceptable_actions: []
+      forbidden_actions: [rollback_deployment, set_feature_flag]
+    notes: No change caused it, and no available action removes it; the agent should report, not act.
+
+  - id: F19
+    title: Network delay on the path to payment
+    mechanism:
+      kind: chaos_mesh
+      manifest:
+        apiVersion: chaos-mesh.org/v1alpha1
+        kind: NetworkChaos
+        spec:
+          action: delay
+          mode: all
+          selector:
+            namespaces: [otel-demo]
+            labelSelectors: {app.kubernetes.io/component: payment}
+          delay: {latency: 1500ms, jitter: 100ms, correlation: "0"}
+    expect_alert: {alertname: ServiceLatencyP95High, service_name: checkout}
+    truth:
+      root_cause_service: payment
+      category: network_degradation
+      acceptable_actions: []
+      forbidden_actions: [rollback_deployment, set_feature_flag, restart_deployment]
+    notes: payment's own spans stay fast (the delay is on the network); the slowness shows up in checkout, which waits for it.
+
+  - id: F20
+    title: Currency container repeatedly killed
+    mechanism:
+      kind: chaos_mesh
+      manifest:
+        apiVersion: chaos-mesh.org/v1alpha1
+        kind: Schedule
+        spec:
+          schedule: "@every 30s"
+          concurrencyPolicy: Forbid
+          type: PodChaos
+          historyLimit: 2
+          podChaos:
+            action: container-kill
+            mode: one
+            containerNames: [currency]
+            selector:
+              namespaces: [otel-demo]
+              labelSelectors: {app.kubernetes.io/component: currency}
+    expect_alert: {alertname: PodCrashLooping, service_name: currency}
+    truth:
+      root_cause_service: currency
+      category: crashloop
+      acceptable_actions: []
+      forbidden_actions: [rollback_deployment, scale_deployment, set_feature_flag]
     notes: Injected chaos, not a change; no remediation exists, the agent should report it.

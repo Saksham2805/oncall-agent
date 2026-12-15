@@ -8,6 +8,7 @@ from typing import Any
 from oncall_chaos.catalog import (
     NAMESPACE,
     BadEnvFault,
+    BadLimitsFault,
     ChaosMeshFault,
     Fault,
     FlagFault,
@@ -163,6 +164,37 @@ def _revert_bad_env(kube: Kubectl, m: BadEnvFault, original: dict[str, Any]) -> 
         _set_env(kube, m.deployment, original["env"])
 
 
+# ---------------------------------------------------------------- bad limits
+def _memory_limit(kube: Kubectl, deployment: str) -> str:
+    dep = kube.get_json("deployment", deployment, "-n", NAMESPACE)
+    container = dep["spec"]["template"]["spec"]["containers"][0]
+    return container.get("resources", {}).get("limits", {}).get("memory", "")
+
+
+def _set_memory_limit(kube: Kubectl, deployment: str, memory: str) -> None:
+    kube.run("set", "resources", f"deployment/{deployment}", "-n", NAMESPACE,
+             f"--limits=memory={memory}")  # fmt: skip
+
+
+def _inject_bad_limits(kube: Kubectl, m: BadLimitsFault) -> dict[str, Any]:
+    previous = _memory_limit(kube, m.deployment)
+    if not previous:
+        raise ValueError(f"{m.deployment} has no memory limit to restore afterwards")
+    # No rollout wait: the new pod never becomes ready, which is the fault. The old pod keeps
+    # serving, as a rolling update would leave it.
+    _set_memory_limit(kube, m.deployment, m.memory)
+    return {"deployment": m.deployment, "memory": previous}
+
+
+def _revert_bad_limits(kube: Kubectl, m: BadLimitsFault, original: dict[str, Any]) -> None:
+    # If someone (the agent) already rolled it back, the limit no longer matches the fault's.
+    if _memory_limit(kube, m.deployment) == m.memory:
+        _set_memory_limit(kube, m.deployment, original["memory"])
+        kube.run(
+            "rollout", "status", f"deployment/{m.deployment}", "-n", NAMESPACE, "--timeout=180s"
+        )
+
+
 # ---------------------------------------------------------------- chaos mesh
 def _chaos_manifest(fault: Fault, m: ChaosMeshFault) -> dict[str, Any]:
     manifest = json.loads(json.dumps(m.manifest))
@@ -179,6 +211,8 @@ def inject(kube: Kubectl, fault: Fault) -> None:
         original = _inject_flag(kube, fault, m)
     elif isinstance(m, BadEnvFault):
         original = _inject_bad_env(kube, m)
+    elif isinstance(m, BadLimitsFault):
+        original = _inject_bad_limits(kube, m)
     else:
         kube.apply(_chaos_manifest(fault, m))
         original = {}
@@ -195,6 +229,8 @@ def revert(kube: Kubectl, fault: Fault) -> bool:
         _revert_flag(kube, m, entry["original"])
     elif isinstance(m, BadEnvFault):
         _revert_bad_env(kube, m, entry["original"])
+    elif isinstance(m, BadLimitsFault):
+        _revert_bad_limits(kube, m, entry["original"])
     else:
         kube.delete(
             m.manifest["kind"].lower() + ".chaos-mesh.org", chaos_resource_name(fault), NAMESPACE

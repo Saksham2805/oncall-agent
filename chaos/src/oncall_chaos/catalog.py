@@ -40,12 +40,22 @@ class BadEnvFault(Model):
     env: dict[str, str]
 
 
+class BadLimitsFault(Model):
+    """A rollout that sets a container's memory limit too low: the new pod is OOM-killed."""
+
+    kind: Literal["bad_limits"] = "bad_limits"
+    deployment: str
+    memory: str
+
+
 class ChaosMeshFault(Model):
     kind: Literal["chaos_mesh"] = "chaos_mesh"
     manifest: dict[str, Any]
 
 
-Mechanism = Annotated[FlagFault | BadEnvFault | ChaosMeshFault, Field(discriminator="kind")]
+Mechanism = Annotated[
+    FlagFault | BadEnvFault | BadLimitsFault | ChaosMeshFault, Field(discriminator="kind")
+]
 
 
 class Fault(Model):

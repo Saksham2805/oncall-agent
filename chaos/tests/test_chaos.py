@@ -27,6 +27,7 @@ class FakeCluster:
         self.calls: list[list[str]] = []
         self.exec_fails = exec_fails
         self.deployment_env = {"PAYMENT_ADDR": "payment:8080"}
+        self.memory_limit = "100Mi"
         self.applied: list[dict] = []
 
     def __call__(self, argv: Sequence[str], stdin: str | None) -> str:
@@ -40,7 +41,9 @@ class FakeCluster:
             return json.dumps(self.configmaps[name])
         if verb == "get" and args[1] == "deployment":
             env = [{"name": k, "value": v} for k, v in self.deployment_env.items()]
-            return json.dumps({"spec": {"template": {"spec": {"containers": [{"env": env}]}}}})
+            limits = {"memory": self.memory_limit} if self.memory_limit else {}
+            container = {"env": env, "resources": {"limits": limits}}
+            return json.dumps({"spec": {"template": {"spec": {"containers": [container]}}}})
         if verb == "apply":
             manifest = json.loads(stdin or "{}")
             self.applied.append(manifest)
@@ -49,6 +52,8 @@ class FakeCluster:
             return ""
         if verb == "exec" and self.exec_fails:
             raise KubectlError("no shell")
+        if verb == "set" and args[1] == "resources":
+            self.memory_limit = next(a for a in args if a.startswith("--limits=")).split("=", 2)[2]
         if verb == "set" and args[1] == "env":
             for pair in (a for a in args[3:] if "=" in a):
                 key, value = pair.split("=", 1)
@@ -184,6 +189,45 @@ def test_flag_injection_restarts_flagd_when_live_update_is_impossible() -> None:
     cluster = FakeCluster(exec_fails=True)
     faults.inject(make_kube(cluster), load_catalog().get("F03"))
     assert ["rollout", "restart", "deploy/flagd", "-n", "otel-demo"] in cluster.calls
+
+
+def bad_limits_fault():
+    from oncall_chaos.catalog import BadLimitsFault, ExpectedAlert, Fault, GroundTruth
+
+    return Fault(
+        id="FX", title="email OOM", mechanism=BadLimitsFault(deployment="email", memory="16Mi"),
+        expect_alert=ExpectedAlert(alertname="ContainerOOMKilled", service_name="email"),
+        truth=GroundTruth(root_cause_service="email", category="bad_deploy"),
+    )  # fmt: skip
+
+
+def test_bad_limits_sets_a_low_memory_limit_without_waiting_and_restores_it(
+    cluster: FakeCluster,
+) -> None:
+    kube, fault = make_kube(cluster), bad_limits_fault()
+    faults.inject(kube, fault)
+    assert cluster.memory_limit == "16Mi"
+    assert not any(
+        c[:2] == ["rollout", "status"] for c in cluster.calls
+    )  # the pod never gets ready
+    assert faults.read_state(kube)["FX"]["original"] == {"deployment": "email", "memory": "100Mi"}
+
+    faults.revert(kube, fault)
+    assert cluster.memory_limit == "100Mi"
+
+
+def test_bad_limits_revert_leaves_an_already_fixed_limit_alone(cluster: FakeCluster) -> None:
+    kube, fault = make_kube(cluster), bad_limits_fault()
+    faults.inject(kube, fault)
+    cluster.memory_limit = "128Mi"  # someone rolled it back to something else meanwhile
+    faults.revert(kube, fault)
+    assert cluster.memory_limit == "128Mi"
+
+
+def test_bad_limits_needs_an_existing_limit_to_restore(cluster: FakeCluster) -> None:
+    cluster.memory_limit = ""
+    with pytest.raises(ValueError, match="no memory limit"):
+        faults.inject(make_kube(cluster), bad_limits_fault())
 
 
 def test_inject_twice_is_refused(cluster: FakeCluster) -> None:
