@@ -30,14 +30,17 @@ COPY services/gateway/pyproject.toml services/gateway/
 COPY services/ingest/pyproject.toml services/ingest/
 COPY services/tools/pyproject.toml services/tools/
 COPY chaos/pyproject.toml chaos/
+# Present so uv sees the whole workspace; evaluation code and its dependencies stay out of the image.
+COPY evals/pyproject.toml evals/
+ARG PRODUCT_PACKAGES="--package oncall-actions --package oncall-agent-service --package oncall-chaos --package oncall-common --package oncall-control-api --package oncall-correlator --package oncall-dispatcher --package oncall-gateway --package oncall-ingest --package oncall-tools"
 # Third-party dependencies only: this layer is cached until uv.lock changes.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --all-packages --no-install-workspace
+    uv sync --locked --no-dev $PRODUCT_PACKAGES --no-install-workspace
 COPY packages packages
 COPY services services
 COPY chaos chaos
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --locked --no-dev --all-packages --no-editable
+    uv sync --locked --no-dev $PRODUCT_PACKAGES --no-editable
 # The embedding model for semantic search ships in the image: no download at runtime.
 ARG EMBEDDING_MODEL=BAAI/bge-small-en-v1.5
 RUN /app/.venv/bin/python -c "from fastembed import TextEmbedding; \

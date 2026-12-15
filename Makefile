@@ -4,7 +4,8 @@ SHELL := /bin/bash
 UV ?= uv
 
 .PHONY: help setup lock fmt lint typecheck test check precommit run-ingest clean \
-	cluster-up cluster-down images deploy undeploy deploy-status prepull port-forward chaos-list ui-dev
+	cluster-up cluster-down images deploy undeploy deploy-status prepull port-forward chaos-list ui-dev \
+	eval-list eval-live eval-judge eval-report
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make <target>\n\nTargets:\n"} \
@@ -73,3 +74,16 @@ chaos-list: ## List catalogued faults
 
 ui-dev: ## Run the UI dev server on :3001 against a control-api on :8090 (make port-forward)
 	cd ui && npm install && API_URL=http://localhost:8090 npm run dev
+
+# ---------------------------------------------------------------- evaluation
+eval-list: ## List the evaluation scenarios and their ground truth
+	$(UV) run oncall-evals list
+
+eval-live: ## Run scenarios on the live cluster (SCENARIOS="F01,F02" APPROVE="F01" OUT=dir; needs make port-forward)
+	$(UV) run oncall-evals run --scenarios $(or $(SCENARIOS),all) $(if $(APPROVE),--approve $(APPROVE)) $(if $(OUT),--out $(OUT))
+
+eval-judge: ## Score saved results for faithfulness with DeepEval (RESULTS=evals/results/<dir>)
+	$(UV) run oncall-evals judge $(RESULTS)
+
+eval-report: ## Summarize saved results (RESULTS=evals/results/<dir>)
+	$(UV) run oncall-evals report $(RESULTS)

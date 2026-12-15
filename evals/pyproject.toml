@@ -1,0 +1,23 @@
+[project]
+name = "oncall-evals"
+version = "0.1.0"
+description = "Live evaluation of the on-call agent against injected faults with known root causes"
+requires-python = ">=3.12"
+dependencies = [
+    "deepeval>=3.0",
+    "httpx>=0.28",
+    "oncall-chaos",
+    "oncall-common",
+    "pydantic>=2.10",
+]
+
+[tool.uv.sources]
+oncall-chaos = { workspace = true }
+oncall-common = { workspace = true }
+
+[project.scripts]
+oncall-evals = "oncall_evals.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"

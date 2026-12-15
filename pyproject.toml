@@ -33,7 +33,7 @@ oncall-ingest = { workspace = true }
 oncall-tools = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/*", "services/*", "chaos"]
+members = ["packages/*", "services/*", "chaos", "evals"]
 
 [dependency-groups]
 dev = [
@@ -52,7 +52,7 @@ dev = [
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["packages/*/src", "services/*/src", "chaos/src"]
+src = ["packages/*/src", "services/*/src", "chaos/src", "evals/src"]
 
 [tool.ruff.lint]
 select = [
@@ -74,7 +74,7 @@ select = [
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
-include = ["packages", "services", "chaos", "deploy", "tests"]
+include = ["packages", "services", "chaos", "evals", "deploy", "tests"]
 exclude = ["**/.venv", "**/__pycache__"]
 pythonVersion = "3.12"
 typeCheckingMode = "standard"
@@ -83,6 +83,6 @@ venv = ".venv"
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
-testpaths = ["packages", "services", "chaos", "deploy", "tests"]
+testpaths = ["packages", "services", "chaos", "evals", "deploy", "tests"]
 addopts = ["--import-mode=importlib", "-ra"]
 markers = ["integration: needs Docker (real Postgres and ElasticMQ containers)"]

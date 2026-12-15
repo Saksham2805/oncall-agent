@@ -21,6 +21,10 @@ kubeconfig*
 .idea/
 .DS_Store
 
+# Evaluation: raw per-scenario results (summarized in docs/evals.md) and DeepEval's cache
+evals/results/
+.deepeval/
+
 # Node (ui, later)
 node_modules/
 .next/
