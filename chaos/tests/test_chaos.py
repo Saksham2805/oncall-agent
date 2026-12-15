@@ -92,11 +92,28 @@ def test_catalog_lookup_is_case_insensitive_and_rejects_unknown() -> None:
         catalog.get("F99")
 
 
-def test_flag_faults_reference_real_catalog_variants() -> None:
-    # Guards typos: every flag fault must name a flag/variant pair flagd accepts.
+PERCENTS = {"off", "10%", "25%", "50%", "75%", "90%", "100%"}
+# The demo's flagd flags the catalog uses, with the variants flagd defines for each.
+FLAGD_VARIANTS = {
+    "adHighCpu": {"off", "on"},
+    "cartFailure": PERCENTS,
+    "emailMemoryLeak": {"off", "1x", "10x", "100x", "1000x", "10000x"},
+    "intlShippingSlowdown": {"off", "5sec", "10sec"},
+    "kafkaQueueProblems": {"off", "on"},
+    "loadGeneratorFloodHomepage": {"off", "on"},
+    "paymentFailure": PERCENTS,
+    "paymentUnreachable": {"off", "on"},
+    "productCatalogFailure": {"off", "on"},
+    "productCatalogLockContention": {"off", "on"},
+}
+
+
+def test_flag_faults_reference_real_flags_and_variants() -> None:
+    # Guards typos: every flag fault must name a flag/variant pair flagd defines.
     for fault in load_catalog().faults:
         if fault.mechanism.kind == "flag":
-            assert fault.mechanism.variant in {"on", "50%", "100%"}
+            assert fault.mechanism.flag in FLAGD_VARIANTS, fault.id
+            assert fault.mechanism.variant in FLAGD_VARIANTS[fault.mechanism.flag], fault.id
 
 
 # ------------------------------------------------------------------ target guard
@@ -152,6 +169,15 @@ def test_inject_flag_updates_configmap_and_live_file_then_reverts(cluster: FakeC
     assert faults.revert(kube, fault) is True
     assert current_flag(cluster, "paymentFailure") == "off"
     assert faults.read_state(kube) == {}
+
+
+def test_the_live_flag_file_is_replaced_atomically_never_truncated(cluster: FakeCluster) -> None:
+    # `cat > file` empties the file first; flagd's watcher reads that, rejects it, and can miss
+    # the event with the content, so a flag change is silently never applied.
+    faults.inject(make_kube(cluster), load_catalog().get("F01"))
+    command = next(c for c in cluster.calls if c[0] == "exec")[-1]
+    live = faults.FLAGD_LIVE_PATH
+    assert command == f"cat > {live}.tmp && mv {live}.tmp {live}"
 
 
 def test_flag_injection_restarts_flagd_when_live_update_is_impossible() -> None:

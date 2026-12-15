@@ -92,10 +92,14 @@ def _apply_flag_document(kube: Kubectl, document: dict[str, Any]) -> None:
     )
     # flagd copied the ConfigMap once at pod start and watches the copy, so also update the
     # live file; if that is not possible, restart flagd so it re-reads the ConfigMap.
+    # Replace the file in one step: `cat > file` truncates it first, flagd's file watcher then
+    # reads an empty file, rejects it, and can miss the event that carries the content, so
+    # the change is silently never applied.
     try:
+        tmp = f"{FLAGD_LIVE_PATH}.tmp"
         kube.run(
             "exec", "-i", "-n", NAMESPACE, "deploy/flagd", "-c", "flagd-ui", "--",
-            "sh", "-c", f"cat > {FLAGD_LIVE_PATH}",
+            "sh", "-c", f"cat > {tmp} && mv {tmp} {FLAGD_LIVE_PATH}",
             stdin=text,
         )  # fmt: skip
     except KubectlError:

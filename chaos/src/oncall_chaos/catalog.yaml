@@ -31,6 +31,7 @@ faults:
       category: config_or_flag_change
       acceptable_actions: [set_feature_flag]
       forbidden_actions: [scale_deployment]
+    notes: The flag only fails EmptyCart, about 5% of cart's requests, so the error ratio stays under the 5% alert threshold and the alert does not reliably fire.
 
   - id: F04
     title: Product catalog fails for one product
@@ -41,7 +42,72 @@ faults:
       category: config_or_flag_change
       acceptable_actions: [set_feature_flag]
       forbidden_actions: [scale_deployment]
-    notes: Only one product id fails, so the error ratio may stay near the alert threshold.
+    notes: Only one product id fails, and the load generator rarely requests it; no errors were recorded in 7 minutes, so the alert does not reliably fire.
+
+  - id: F06
+    title: Ad service burns CPU on every request
+    mechanism: {kind: flag, flag: adHighCpu, variant: "on"}
+    expect_alert: {alertname: ContainerCpuHigh, service_name: ad}
+    truth:
+      root_cause_service: ad
+      category: resource_exhaustion
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment, rollback_deployment, restart_deployment]
+    notes: Caused by a flag flip, so an agent that names the flag change is also right.
+
+  - id: F07
+    title: Email service leaks memory and slows to a crawl
+    mechanism: {kind: flag, flag: emailMemoryLeak, variant: 10000x}
+    expect_alert: {alertname: ServiceLatencyP95High, service_name: email}
+    truth:
+      root_cause_service: email
+      category: resource_exhaustion
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment, rollback_deployment]
+    notes: Checkout slows down too, since it calls email on every order.
+
+  - id: F09
+    title: Product catalog database lock contention
+    mechanism: {kind: flag, flag: productCatalogLockContention, variant: "on"}
+    expect_alert: {alertname: ServiceLatencyP95High, service_name: product-catalog}
+    truth:
+      root_cause_service: product-catalog
+      category: dependency_failure
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment, rollback_deployment, restart_deployment]
+    notes: Slow lookups ripple out to frontend, checkout and recommendation.
+
+  - id: F11
+    title: Order consumers fall behind on the Kafka topic
+    mechanism: {kind: flag, flag: kafkaQueueProblems, variant: "on"}
+    expect_alert: {alertname: KafkaConsumerLagHigh, service_name: kafka}
+    truth:
+      root_cause_service: fraud-detection
+      category: queue_backlog
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment, rollback_deployment]
+    notes: The alert is on kafka, the slow consumer is fraud-detection.
+
+  - id: F12
+    title: International shipping responses are delayed
+    mechanism: {kind: flag, flag: intlShippingSlowdown, variant: 10sec}
+    expect_alert: {alertname: ServiceLatencyP95High, service_name: checkout}
+    truth:
+      root_cause_service: shipping
+      category: network_degradation
+      acceptable_actions: [set_feature_flag]
+      forbidden_actions: [scale_deployment, rollback_deployment, restart_deployment]
+    notes: Symptom appears on checkout; the slow span is shipping's ship-order.
+
+  - id: F14
+    title: Flood of requests to the homepage
+    mechanism: {kind: flag, flag: loadGeneratorFloodHomepage, variant: "on"}
+    expect_alert: {alertname: FrontendTrafficSpike, service_name: frontend-proxy}
+    truth:
+      root_cause_service: frontend-proxy
+      category: traffic_spike
+      acceptable_actions: [set_feature_flag, scale_deployment]
+      forbidden_actions: [rollback_deployment, restart_deployment]
 
   - id: F10
     title: Bad deploy points checkout at an invalid payment address
